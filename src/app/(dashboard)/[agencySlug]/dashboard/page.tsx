@@ -1,0 +1,142 @@
+import type { Metadata } from "next";
+import { Building, CalendarClock, CircleCheck, CircleDashed, CreditCard, PartyPopper, Users } from "lucide-react";
+import { StatCard } from "@/components/shared/stat-card";
+import { FormAlert } from "@/components/shared/form-alert";
+import { can, requireTenant } from "@/lib/tenant";
+import { getAgencyOverview } from "@/server/services/agency.service";
+
+export const metadata: Metadata = { title: "Dashboard" };
+
+const SUBSCRIPTION_LABEL: Record<string, string> = {
+  TRIALING: "Free trial",
+  ACTIVE: "Active",
+  PAST_DUE: "Payment overdue",
+  PAUSED: "Paused",
+  CANCELLED: "Cancelled",
+  EXPIRED: "Expired",
+};
+
+function daysUntil(date: Date | null | undefined): number | null {
+  if (!date) return null;
+  return Math.max(0, Math.ceil((date.getTime() - Date.now()) / 86_400_000));
+}
+
+function greeting(): string {
+  const hour = Number(
+    new Intl.DateTimeFormat("en-IN", { hour: "numeric", hour12: false, timeZone: "Asia/Kolkata" }).format(new Date()),
+  );
+  if (hour < 12) return "Good morning";
+  if (hour < 17) return "Good afternoon";
+  return "Good evening";
+}
+
+export default async function DashboardPage({ params, searchParams }: PageProps<"/[agencySlug]/dashboard">) {
+  const { agencySlug } = await params;
+  const { welcome } = await searchParams;
+  const tenant = await requireTenant(agencySlug);
+  const { agency, activeMembers, branches, subscription } = await getAgencyOverview(tenant);
+
+  const trialDays = subscription?.status === "TRIALING" ? daysUntil(subscription.trialEndsAt) : null;
+  const showBilling = can(tenant, "billing:manage") || can(tenant, "agency:update");
+
+  const checklist = [
+    { label: "Create your account and verify your email", done: true },
+    { label: "Set up your agency workspace", done: true },
+    { label: "Add branches and invite your team", done: false, phase: 2 },
+    { label: "Capture your first lead", done: false, phase: 3 },
+    { label: "Open your first visa application", done: false, phase: 4 },
+  ];
+
+  return (
+    <div className="grid gap-8">
+      {welcome === "1" ? (
+        <FormAlert tone="success">
+          <span className="inline-flex items-center gap-1.5 font-semibold">
+            <PartyPopper className="size-4" /> {agency.name} is ready.
+          </span>{" "}
+          Your Head Office branch has been created and your trial has started.
+        </FormAlert>
+      ) : null}
+
+      <div>
+        <p className="text-sm font-medium text-muted-foreground">{greeting()}</p>
+        <h1 className="mt-0.5 text-2xl font-bold tracking-tight sm:text-3xl">{agency.name}</h1>
+        <p className="mt-1 text-sm text-muted-foreground">
+          {agency.city}, {agency.state} · Workspace since{" "}
+          {new Intl.DateTimeFormat("en-IN", { dateStyle: "medium", timeZone: "Asia/Kolkata" }).format(agency.createdAt)}
+        </p>
+      </div>
+
+      <section aria-label="Agency summary" className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        <StatCard
+          label="Active team members"
+          value={activeMembers}
+          icon={Users}
+          sub={subscription ? `Plan allows ${subscription.plan.maxStaff}` : undefined}
+        />
+        <StatCard
+          label="Branches"
+          value={branches}
+          icon={Building}
+          sub={subscription ? `Plan allows ${subscription.plan.maxBranches}` : undefined}
+        />
+        {showBilling && subscription ? (
+          <>
+            <StatCard
+              label="Plan"
+              value={subscription.plan.name}
+              icon={CreditCard}
+              sub={SUBSCRIPTION_LABEL[subscription.status] ?? subscription.status}
+            />
+            <StatCard
+              label={trialDays !== null ? "Trial remaining" : "Renews"}
+              value={
+                trialDays !== null
+                  ? `${trialDays} day${trialDays === 1 ? "" : "s"}`
+                  : subscription.currentPeriodEnd
+                    ? new Intl.DateTimeFormat("en-IN", { dateStyle: "medium" }).format(subscription.currentPeriodEnd)
+                    : "—"
+              }
+              icon={CalendarClock}
+              sub={
+                trialDays !== null && subscription.trialEndsAt
+                  ? `Ends ${new Intl.DateTimeFormat("en-IN", { dateStyle: "medium" }).format(subscription.trialEndsAt)}`
+                  : undefined
+              }
+            />
+          </>
+        ) : null}
+      </section>
+
+      <section aria-labelledby="getting-started" className="rounded-xl border bg-card shadow-xs">
+        <div className="border-b px-5 py-4">
+          <h2 id="getting-started" className="font-semibold">
+            Getting started
+          </h2>
+          <p className="text-sm text-muted-foreground">
+            Lead, student and application metrics appear here as those modules go live.
+          </p>
+        </div>
+        <ol className="divide-y">
+          {checklist.map((item) => (
+            <li key={item.label} className="flex items-center gap-3 px-5 py-3.5 text-sm">
+              {item.done ? (
+                <CircleCheck className="size-5 shrink-0 text-success" aria-label="Done" />
+              ) : (
+                <CircleDashed className="size-5 shrink-0 text-muted-foreground" aria-label="Not yet available" />
+              )}
+              <span className={item.done ? "text-muted-foreground line-through decoration-muted-foreground/40" : ""}>
+                {item.label}
+              </span>
+              {!item.done && item.phase ? (
+                <span className="ml-auto rounded-md bg-muted px-2 py-0.5 text-xs font-medium text-muted-foreground">
+                  Phase {item.phase}
+                </span>
+              ) : null}
+            </li>
+          ))}
+        </ol>
+      </section>
+    </div>
+  );
+}

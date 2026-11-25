@@ -1,0 +1,379 @@
+// =============================================================================
+// VisaFlow CRM — Prisma schema
+// =============================================================================
+// Conventions
+// - Primary keys: time-ordered UUIDv7 (good B-tree locality, not guessable).
+// - Every tenant-owned table carries `agencyId` and is indexed by it.
+// - Tenant-owned tables expose `@@unique([agencyId, id])` so that child tables
+//   can use COMPOSITE foreign keys (agencyId, xId) -> (agencyId, id). This makes
+//   cross-agency relationships impossible at the database level, not just in
+//   application code.
+// - Money: Decimal(12,2). Never Float.
+// - Soft delete: `deletedAt` on business records users may "delete".
+// - Emails are stored lower-cased (normalised in the validation layer).
+//
+// Phase 1 contains platform, identity and security models. CRM, immigration,
+// finance, communication and automation models are added in their phases
+// (see DEVELOPMENT_ROADMAP.md) so every migration ships with working code.
+// =============================================================================
+
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// -----------------------------------------------------------------------------
+// Enums
+// -----------------------------------------------------------------------------
+
+enum PlatformRole {
+  USER
+  SUPER_ADMIN
+}
+
+enum UserStatus {
+  ACTIVE
+  SUSPENDED
+}
+
+enum AgencyStatus {
+  ACTIVE
+  SUSPENDED
+  DEACTIVATED
+}
+
+enum MembershipRole {
+  OWNER
+  ADMIN
+  BRANCH_MANAGER
+  COUNSELLOR
+  ACCOUNTANT
+  DOCUMENT_EXECUTIVE
+}
+
+enum MembershipStatus {
+  INVITED
+  ACTIVE
+  SUSPENDED
+  REMOVED
+}
+
+enum PlanCode {
+  STARTER
+  PROFESSIONAL
+  BUSINESS
+}
+
+enum BillingCycle {
+  MONTHLY
+  YEARLY
+}
+
+enum SubscriptionStatus {
+  TRIALING
+  ACTIVE
+  PAST_DUE
+  PAUSED
+  CANCELLED
+  EXPIRED
+}
+
+enum UsageMetric {
+  STAFF_SEATS
+  BRANCHES
+  LEADS_CREATED
+  STORAGE_MB
+  WHATSAPP_MESSAGES
+  AI_TOKENS
+}
+
+enum TokenPurpose {
+  EMAIL_VERIFICATION
+  PASSWORD_RESET
+  INVITATION
+}
+
+// -----------------------------------------------------------------------------
+// Identity
+// -----------------------------------------------------------------------------
+
+model User {
+  id               String       @id @default(uuid(7)) @db.Uuid
+  email            String       @unique
+  name             String
+  phone            String?
+  passwordHash     String
+  emailVerifiedAt  DateTime?
+  platformRole     PlatformRole @default(USER)
+  status           UserStatus   @default(ACTIVE)
+  // Brute-force protection (per account, complements IP rate limiting).
+  failedLoginCount Int          @default(0)
+  lockedUntil      DateTime?
+  lastLoginAt      DateTime?
+  createdAt        DateTime     @default(now())
+  updatedAt        DateTime     @updatedAt
+  deletedAt        DateTime?
+
+  memberships        Membership[]        @relation("MembershipUser")
+  invitedMemberships Membership[]        @relation("MembershipInvitedBy")
+  sessions           Session[]
+  verificationTokens VerificationToken[]
+  createdAgencies    Agency[]            @relation("AgencyCreatedBy")
+  auditLogs          AuditLog[]
+
+  @@index([status])
+}
+
+/// Server-side session record. The Auth.js cookie (encrypted JWT) carries only
+/// the session id; every authenticated request re-validates this row so that
+/// sessions can be revoked instantly (logout, password reset, suspension).
+model Session {
+  id         String    @id @default(uuid(7)) @db.Uuid
+  userId     String    @db.Uuid
+  expiresAt  DateTime
+  revokedAt  DateTime?
+  lastSeenAt DateTime  @default(now())
+  ipAddress  String?
+  userAgent  String?
+  createdAt  DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, revokedAt])
+  @@index([expiresAt])
+}
+
+/// Single-use tokens (email verification, password reset, invitations).
+/// Only a SHA-256 hash of the token is stored; the raw token lives only in
+/// the email link.
+model VerificationToken {
+  id         String       @id @default(uuid(7)) @db.Uuid
+  userId     String       @db.Uuid
+  purpose    TokenPurpose
+  tokenHash  String       @unique
+  expiresAt  DateTime
+  consumedAt DateTime?
+  createdAt  DateTime     @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, purpose])
+  @@index([expiresAt])
+}
+
+// -----------------------------------------------------------------------------
+// Tenancy
+// -----------------------------------------------------------------------------
+
+model Agency {
+  id                    String       @id @default(uuid(7)) @db.Uuid
+  name                  String
+  slug                  String       @unique
+  legalName             String?
+  email                 String
+  phone                 String
+  website               String?
+  gstin                 String?
+  addressLine1          String?
+  addressLine2          String?
+  city                  String
+  state                 String
+  postalCode            String?
+  country               String       @default("IN")
+  timezone              String       @default("Asia/Kolkata")
+  currency              String       @default("INR")
+  status                AgencyStatus @default(ACTIVE)
+  onboardingCompletedAt DateTime?
+  createdById           String?      @db.Uuid
+  createdAt             DateTime     @default(now())
+  updatedAt             DateTime     @updatedAt
+  deletedAt             DateTime?
+
+  createdBy    User?               @relation("AgencyCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  memberships  Membership[]
+  branches     Branch[]
+  subscription Subscription?
+  subEvents    SubscriptionEvent[]
+  usage        UsageRecord[]
+  auditLogs    AuditLog[]
+
+  @@index([status])
+}
+
+model Branch {
+  id           String    @id @default(uuid(7)) @db.Uuid
+  agencyId     String    @db.Uuid
+  name         String
+  code         String
+  phone        String?
+  email        String?
+  addressLine1 String?
+  city         String
+  state        String
+  postalCode   String?
+  isHeadOffice Boolean   @default(false)
+  isActive     Boolean   @default(true)
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+  deletedAt    DateTime?
+
+  agency      Agency       @relation(fields: [agencyId], references: [id], onDelete: Restrict)
+  memberships Membership[]
+
+  @@unique([agencyId, id])
+  @@unique([agencyId, code])
+  @@index([agencyId, isActive])
+}
+
+/// Connects a user to an agency with a role. A user may belong to many
+/// agencies; the active tenant is resolved from the URL slug + this row,
+/// never from a client-supplied agencyId.
+model Membership {
+  id          String           @id @default(uuid(7)) @db.Uuid
+  agencyId    String           @db.Uuid
+  userId      String           @db.Uuid
+  role        MembershipRole
+  status      MembershipStatus @default(ACTIVE)
+  branchId    String?          @db.Uuid
+  invitedById String?          @db.Uuid
+  joinedAt    DateTime?
+  createdAt   DateTime         @default(now())
+  updatedAt   DateTime         @updatedAt
+
+  agency    Agency  @relation(fields: [agencyId], references: [id], onDelete: Restrict)
+  user      User    @relation("MembershipUser", fields: [userId], references: [id], onDelete: Restrict)
+  invitedBy User?   @relation("MembershipInvitedBy", fields: [invitedById], references: [id], onDelete: SetNull)
+  // Composite FK: a membership can only point at a branch of the SAME agency.
+  branch    Branch? @relation(fields: [agencyId, branchId], references: [agencyId, id], onDelete: Restrict)
+
+  @@unique([agencyId, userId])
+  @@unique([agencyId, id])
+  @@index([userId, status])
+  @@index([agencyId, role])
+}
+
+// -----------------------------------------------------------------------------
+// SaaS billing
+// -----------------------------------------------------------------------------
+
+model Plan {
+  id                    String   @id @default(uuid(7)) @db.Uuid
+  code                  PlanCode @unique
+  name                  String
+  description           String?
+  monthlyPrice          Decimal  @db.Decimal(12, 2)
+  yearlyPrice           Decimal  @db.Decimal(12, 2)
+  currency              String   @default("INR")
+  trialDays             Int      @default(14)
+  maxStaff              Int
+  maxBranches           Int
+  maxLeadsPerMonth      Int?
+  maxStorageMb          Int
+  /// Feature flags, e.g. { "whatsapp": true, "ai": false }
+  features              Json     @default("{}")
+  razorpayPlanIdMonthly String?
+  razorpayPlanIdYearly  String?
+  isActive              Boolean  @default(true)
+  sortOrder             Int      @default(0)
+  createdAt             DateTime @default(now())
+  updatedAt             DateTime @updatedAt
+
+  subscriptions Subscription[]
+}
+
+/// One current subscription per agency; its history lives in SubscriptionEvent.
+model Subscription {
+  id                     String             @id @default(uuid(7)) @db.Uuid
+  agencyId               String             @unique @db.Uuid
+  planId                 String             @db.Uuid
+  status                 SubscriptionStatus
+  billingCycle           BillingCycle       @default(MONTHLY)
+  trialEndsAt            DateTime?
+  currentPeriodStart     DateTime?
+  currentPeriodEnd       DateTime?
+  cancelAtPeriodEnd      Boolean            @default(false)
+  cancelledAt            DateTime?
+  razorpaySubscriptionId String?            @unique
+  razorpayCustomerId     String?
+  createdAt              DateTime           @default(now())
+  updatedAt              DateTime           @updatedAt
+
+  agency Agency              @relation(fields: [agencyId], references: [id], onDelete: Restrict)
+  plan   Plan                @relation(fields: [planId], references: [id], onDelete: Restrict)
+  events SubscriptionEvent[]
+
+  @@unique([agencyId, id])
+  @@index([status])
+}
+
+model SubscriptionEvent {
+  id              String   @id @default(uuid(7)) @db.Uuid
+  agencyId        String   @db.Uuid
+  subscriptionId  String   @db.Uuid
+  type            String
+  /// Provider event id (e.g. Razorpay x-razorpay-event-id) for idempotency.
+  providerEventId String?  @unique
+  data            Json     @default("{}")
+  createdAt       DateTime @default(now())
+
+  agency       Agency       @relation(fields: [agencyId], references: [id], onDelete: Restrict)
+  subscription Subscription @relation(fields: [agencyId, subscriptionId], references: [agencyId, id], onDelete: Restrict)
+
+  @@index([agencyId, createdAt])
+}
+
+model UsageRecord {
+  id          String      @id @default(uuid(7)) @db.Uuid
+  agencyId    String      @db.Uuid
+  metric      UsageMetric
+  /// First day (UTC) of the metering period.
+  periodStart DateTime    @db.Date
+  quantity    Int         @default(0)
+  createdAt   DateTime    @default(now())
+  updatedAt   DateTime    @updatedAt
+
+  agency Agency @relation(fields: [agencyId], references: [id], onDelete: Restrict)
+
+  @@unique([agencyId, metric, periodStart])
+}
+
+// -----------------------------------------------------------------------------
+// Security & observability
+// -----------------------------------------------------------------------------
+
+/// Append-only audit trail. `metadata` must never contain secrets or sensitive
+/// personal data (passport numbers, bank details, tokens, passwords).
+model AuditLog {
+  id          String   @id @default(uuid(7)) @db.Uuid
+  agencyId    String?  @db.Uuid
+  actorUserId String?  @db.Uuid
+  action      String
+  entityType  String
+  entityId    String?
+  metadata    Json     @default("{}")
+  ipAddress   String?
+  userAgent   String?
+  createdAt   DateTime @default(now())
+
+  agency Agency? @relation(fields: [agencyId], references: [id], onDelete: Restrict)
+  actor  User?   @relation(fields: [actorUserId], references: [id], onDelete: SetNull)
+
+  @@index([agencyId, createdAt])
+  @@index([actorUserId, createdAt])
+  @@index([entityType, entityId])
+}
+
+/// Fixed-window rate-limit counters. Postgres-backed so it works on
+/// serverless without Redis; can be swapped for Redis in Phase 6.
+model RateLimitBucket {
+  key         String   @id
+  count       Int      @default(0)
+  windowStart DateTime
+  expiresAt   DateTime
+
+  @@index([expiresAt])
+}
