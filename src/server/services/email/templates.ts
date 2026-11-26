@@ -103,3 +103,24 @@ export function passwordChangedTemplate(name: string, resetUrl: string): EmailMe
     action: { label: "Reset password", url: resetUrl },
   });
 }
+
+export function invitationTemplate(input: {
+  inviterName: string;
+  agencyName: string;
+  roleLabel: string;
+  branchName: string | null;
+  url: string;
+  expiresInDays: number;
+}): EmailMessage {
+  const where = input.branchName ? ` at the ${input.branchName} branch` : "";
+  return build("invitation", `${input.inviterName} invited you to ${input.agencyName} on VisaFlow`, {
+    preheader: `Join ${input.agencyName} as ${input.roleLabel}.`,
+    heading: `Join ${input.agencyName} on VisaFlow`,
+    paragraphs: [
+      `${input.inviterName} has invited you to join ${input.agencyName} as ${input.roleLabel}${where}.`,
+      "VisaFlow is where the team manages leads, clients, documents and visa files.",
+    ],
+    action: { label: "Accept invitation", url: input.url },
+    footnote: `This invitation expires in ${input.expiresInDays} days and can be used once. If you weren't expecting it, you can ignore this email.`,
+  });
+}

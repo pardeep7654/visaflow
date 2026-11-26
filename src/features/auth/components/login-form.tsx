@@ -27,7 +27,6 @@ export function LoginForm({ callbackUrl }: { callbackUrl?: string }) {
   const { onSubmit, pending, formError } = useServerForm(form, loginAction, {
     onSuccess: ({ redirectTo }) => {
       router.replace(redirectTo);
-      router.refresh();
     },
   });
 

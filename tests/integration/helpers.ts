@@ -1,4 +1,9 @@
 import { prisma } from "@/lib/prisma";
+import { withSystem } from "@/server/db/scoped";
+import { BILLING_RULES, PLAN_CATALOGUE } from "@/lib/billing/catalogue";
+
+/** Tests inspect tenant tables in RLS system mode (default deny otherwise). */
+export const sys = withSystem;
 import type { EmailMessage } from "@/server/services/email/templates";
 
 export const meta = { ipAddress: "203.0.113.10", userAgent: "vitest" };
@@ -13,20 +18,30 @@ export async function resetDatabase() {
   await prisma.$executeRawUnsafe(`TRUNCATE TABLE ${tables} RESTART IDENTITY CASCADE`);
 }
 
-export async function seedStarterPlan() {
-  return prisma.plan.create({
-    data: {
-      code: "STARTER",
-      name: "Starter",
-      monthlyPrice: "1999.00",
-      yearlyPrice: "19990.00",
-      maxStaff: 3,
-      maxBranches: 1,
-      maxStorageMb: 5120,
-      trialDays: 14,
-    },
-  });
+/** Seeds the approved plan catalogue (all plans). Returns the STARTER plan. */
+export async function seedPlans() {
+  for (const p of PLAN_CATALOGUE) {
+    await prisma.plan.create({
+      data: {
+        code: p.code,
+        name: p.name,
+        monthlyPrice: p.monthlyPrice,
+        yearlyPrice: p.yearlyPrice,
+        maxStaff: p.maxStaff,
+        maxBranches: p.maxBranches,
+        maxActiveClients: p.maxActiveClients,
+        maxStorageMb: p.maxStorageMb,
+        extraUserMonthlyPrice: BILLING_RULES.extraUserMonthlyPrice,
+        setupFee: BILLING_RULES.setupFee,
+        trialDays: BILLING_RULES.trialDays,
+        features: p.features,
+      },
+    });
+  }
 }
+
+/** @deprecated use seedPlans */
+export const seedStarterPlan = seedPlans;
 
 /** Captured outgoing emails (sendEmail is mocked in each suite). */
 export type SentEmail = { to: string; message: EmailMessage };
@@ -39,3 +54,62 @@ export function extractToken(sent: SentEmail[], template: string, to: string): s
   return decodeURIComponent(match[1]);
 }
 
+
+// -----------------------------------------------------------------------------
+// Phase 2 helpers
+// -----------------------------------------------------------------------------
+
+/** Builds a TenantContext exactly as production does (membership + policies). */
+export async function tenantCtx(userId: string, slug: string) {
+  const { loadTenantContext } = await import("@/server/services/tenant-resolver");
+  const result = await loadTenantContext(userId, slug);
+  if (result.status !== "ok") throw new Error(`No tenant context for ${slug}: ${result.status}`);
+  return result.ctx;
+}
+
+let userSeq = 0;
+export async function makeUser(email?: string, name = "Test User") {
+  userSeq += 1;
+  return prisma.user.create({
+    data: {
+      email: (email ?? `user${userSeq}-${Date.now()}@test.local`).toLowerCase(),
+      name,
+      passwordHash: "$argon2id$placeholder",
+      emailVerifiedAt: new Date(),
+    },
+  });
+}
+
+/** Creates an agency (via the real onboarding service) owned by a new user. */
+export async function makeAgency(slug: string, plan: "STARTER" | "GROWTH" | "PRO" = "STARTER") {
+  const { createAgency } = await import("@/server/services/agency.service");
+  const { createAgencySchema } = await import("@/lib/validations/agency");
+  const owner = await makeUser(`owner@${slug}.test`, `Owner ${slug}`);
+  const agency = await createAgency(
+    owner.id,
+    createAgencySchema.parse({ name: `Agency ${slug}`, slug, email: `office@${slug}.test`, phone: "+919814012345", city: "Ludhiana", state: "Punjab" }),
+    meta,
+  );
+  if (plan !== "STARTER") {
+    await withSystem(async (tx) => {
+      const p = await tx.plan.findUniqueOrThrow({ where: { code: plan } });
+      await tx.subscription.update({ where: { agencyId: agency.id }, data: { planId: p.id } });
+    });
+  }
+  const headOffice = await withSystem((tx) => tx.branch.findFirstOrThrow({ where: { agencyId: agency.id, isHeadOffice: true } }));
+  return { agency, owner, ownerCtx: await tenantCtx(owner.id, slug), headOffice };
+}
+
+/** Adds an ACTIVE member directly (bypassing invitations) for setup purposes. */
+export async function addMember(
+  agencyId: string,
+  slug: string,
+  role: "OWNER" | "ADMIN" | "BRANCH_MANAGER" | "COUNSELLOR" | "ACCOUNTANT" | "DOCUMENT_EXECUTIVE",
+  branchId: string | null,
+) {
+  const user = await makeUser(undefined, `${role} user`);
+  const membership = await withSystem((tx) =>
+    tx.membership.create({ data: { agencyId, userId: user.id, role, branchId, status: "ACTIVE", joinedAt: new Date() } }),
+  );
+  return { user, membership, ctx: await tenantCtx(user.id, slug) };
+}

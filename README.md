@@ -2,7 +2,7 @@
 
 Multi-tenant SaaS CRM for immigration consultants and study-abroad agencies, starting with Punjab, Haryana and Chandigarh.
 
-> **Status: Phase 1 (foundation).** Authentication, agency onboarding and the dashboard shell are implemented. CRM modules (leads, students, applications, and so on) arrive in later phases; see [DEVELOPMENT_ROADMAP.md](DEVELOPMENT_ROADMAP.md).
+> **Status: Phase 2 (agency & team management).** Authentication, onboarding, team, branches, permissions and agency settings are implemented. CRM modules (leads, students, applications, and so on) arrive in later phases; see [DEVELOPMENT_ROADMAP.md](DEVELOPMENT_ROADMAP.md).
 
 ## What works today
 
@@ -10,8 +10,12 @@ Multi-tenant SaaS CRM for immigration consultants and study-abroad agencies, sta
 |---|---|
 | Accounts | Register, email verification (single-use, hashed tokens), login, logout, forgot/reset password |
 | Security | Argon2id hashing, revocable server-side sessions, Postgres-backed rate limiting, account lockout, audit log, open-redirect protection, security headers |
-| Tenancy | Agency onboarding (agency, Head Office branch, OWNER membership, 14-day trial in one transaction), multiple agencies per user, workspace switcher, slug-based tenant resolution with membership checks |
-| RBAC | Permission matrix for 6 roles (enforced in UI now, and across all modules from Phase 2) |
+| Tenancy | Agency onboarding, multiple agencies per user, workspace switcher, slug + verified-membership tenant resolution, **PostgreSQL Row Level Security** (default deny) |
+| Team | Email invitations (single-use, expiring), accept with new or existing account, role & branch assignment, deactivate/reactivate, safe removal, seat limits, team dashboard |
+| Branches | Create/edit, head office, activate/deactivate, branch managers, plan branch limits, branch-level access scoping |
+| Settings | Agency profile & business details, logo upload, per-agency role permission management |
+| RBAC | 31 granular permissions, role hierarchy, owner-only billing/role management |
+| Pricing | Starter ₹1,499 · Growth ₹3,499 · Pro ₹6,999 per month (GST extra), extra users ₹399 — no payment gateway yet |
 | UI | Branded light/dark shell, responsive sidebar, agency switcher, user menu, dashboard showing only real data |
 
 ## Stack

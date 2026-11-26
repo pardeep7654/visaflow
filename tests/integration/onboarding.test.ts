@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, inject, it, vi } from "vitest";
-import { meta, resetDatabase, seedStarterPlan } from "./helpers";
+import { meta, resetDatabase, seedPlans, sys } from "./helpers";
 
 vi.mock("@/server/services/email/email.service", () => ({ sendEmail: vi.fn(async () => true) }));
 
@@ -29,17 +29,19 @@ function agencyInput(slug: string) {
 describe.skipIf(!inject("dbAvailable"))("agency onboarding (integration)", () => {
   beforeEach(async () => {
     await resetDatabase();
-    await seedStarterPlan();
+    await seedPlans();
   });
 
   it("creates agency, head office, owner membership, trial subscription and audit trail atomically", async () => {
     const user = await makeUser("owner@a.test");
     const agency = await agencies.createAgency(user.id, agencyInput("pathways-ldh"), meta);
 
-    const full = await prisma.agency.findUniqueOrThrow({
-      where: { id: agency.id },
-      include: { branches: true, memberships: true, subscription: true, subEvents: true, auditLogs: true },
-    });
+    const full = await sys((tx) =>
+      tx.agency.findUniqueOrThrow({
+        where: { id: agency.id },
+        include: { branches: true, memberships: true, subscription: true, subEvents: true, auditLogs: true },
+      }),
+    );
     expect(full.onboardingCompletedAt).not.toBeNull();
     expect(full.branches).toHaveLength(1);
     expect(full.branches[0]).toMatchObject({ code: "HO", isHeadOffice: true });
@@ -62,7 +64,7 @@ describe.skipIf(!inject("dbAvailable"))("agency onboarding (integration)", () =>
     const err = await agencies.createAgency(b.id, agencyInput("same-slug"), meta).catch((e: unknown) => e);
     expect(err).toBeInstanceOf(AppError);
     expect((err as InstanceType<typeof AppError>).fieldErrors?.slug).toBeDefined();
-    expect(await prisma.agency.count()).toBe(1);
+    expect(await sys((tx) => tx.agency.count())).toBe(1);
   });
 
   it("does not list another user's agencies", async () => {
@@ -78,14 +80,15 @@ describe.skipIf(!inject("dbAvailable"))("agency onboarding (integration)", () =>
     const agencyA = await agencies.createAgency(a.id, agencyInput("agency-a"), meta);
     const agencyB = await agencies.createAgency(b.id, agencyInput("agency-b"), meta);
 
-    const branchB = await prisma.branch.findFirstOrThrow({ where: { agencyId: agencyB.id } });
-    const membershipA = await prisma.membership.findFirstOrThrow({ where: { agencyId: agencyA.id } });
+    const branchB = await sys((tx) => tx.branch.findFirstOrThrow({ where: { agencyId: agencyB.id } }));
+    const membershipA = await sys((tx) => tx.membership.findFirstOrThrow({ where: { agencyId: agencyA.id } }));
 
+    // System mode (RLS allows everything) so that ONLY the composite FK can stop it.
     // P2003 = foreign key constraint violation (rejected by PostgreSQL, not app code).
     await expect(
-      prisma.membership.update({ where: { id: membershipA.id }, data: { branchId: branchB.id } }),
+      sys((tx) => tx.membership.update({ where: { id: membershipA.id }, data: { branchId: branchB.id } })),
     ).rejects.toMatchObject({ code: "P2003" });
-    const unchanged = await prisma.membership.findUniqueOrThrow({ where: { id: membershipA.id } });
+    const unchanged = await sys((tx) => tx.membership.findUniqueOrThrow({ where: { id: membershipA.id } }));
     expect(unchanged.branchId).not.toBe(branchB.id);
   });
 
@@ -95,7 +98,7 @@ describe.skipIf(!inject("dbAvailable"))("agency onboarding (integration)", () =>
     await expect(agencies.createAgency(user.id, agencyInput("no-plan"), meta)).rejects.toMatchObject({
       code: "PLAN_NOT_CONFIGURED",
     });
-    expect(await prisma.agency.count()).toBe(0);
+    expect(await sys((tx) => tx.agency.count())).toBe(0);
   });
 });
 

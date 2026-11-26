@@ -4,7 +4,7 @@ import { INDIAN_STATES } from "@/lib/constants/regions";
 /** Top-level paths that agency slugs must never shadow. */
 export const RESERVED_SLUGS = new Set([
   "admin", "api", "app", "auth", "billing", "check-email", "dashboard", "docs", "forgot-password",
-  "help", "login", "logout", "onboarding", "pricing", "register", "reset-password", "settings",
+  "help", "invite", "login", "logout", "onboarding", "pricing", "register", "reset-password", "settings",
   "signup", "static", "status", "super-admin", "support", "verify-email", "webhooks", "workspaces",
   "www", "_next",
 ]);

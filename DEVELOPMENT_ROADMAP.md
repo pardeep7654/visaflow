@@ -4,7 +4,7 @@ Each phase ends with: migrations, typecheck, lint, unit + integration tests, and
 
 > Product requirements reference: the ImmiFlow CRM brochure (`docs/ImmiFlow_CRM_Brochure.pdf`). It covers the client journey Enquiry → Counselling → Onboarding → Documents → Filed → Decision → After-care, country/visa checklists, client-facing alerts, SMS, instalments, and Punjabi/Hindi/English support. The product keeps the VisaFlow name.
 
-## Phase 1: Foundation (complete, awaiting approval)
+## Phase 1: Foundation (approved 2026-11-25)
 
 **Done**
 - [x] Next.js 16 / TS strict / Tailwind 4 / shadcn (Radix) project
@@ -24,22 +24,33 @@ Each phase ends with: migrations, typecheck, lint, unit + integration tests, and
 - [x] Seed applied (idempotent)
 - [x] 65/65 Vitest (48 unit + 17 integration), 3/3 Playwright E2E (including cross-tenant 404)
 
-**Open product decision**
-- Plan catalogue: the seed uses placeholder plans; the product brochure specifies Starter ₹1,499 / Growth ₹3,499 / Pro ₹6,999 with different user limits.
+**Product decision resolved (Phase 2):** plan catalogue aligned with the approved brochure.
 
 **Deferred, by design**
 - Global search, notifications and quick-create in the top bar: arrive with the modules they serve (Phases 3–6)
 - Terms of Service and Privacy Policy pages: needed before public launch (legal content)
 
-## Phase 2: Multi-tenancy hardening and team
+## Phase 2: Agency & team management (implemented, awaiting approval)
 
-- Tenant-scoped Prisma client `forTenant(ctx)` (auto `agencyId` scoping)
-- PostgreSQL RLS policies, `FORCE RLS`, separate runtime DB role, per-transaction `app.agency_id`
-- Team: invitations (`TokenPurpose.INVITATION`), roles, suspend/remove, seat limits from plan
-- Branches CRUD with plan limits
-- Agency settings (profile, GSTIN, address)
-- Session management UI (list and revoke devices)
-- Cross-tenant isolation test suite (every repository method)
+**Done**
+- [x] Pricing aligned with the brochure: STARTER ₹1,499 / 2 users / 500 clients / 1 branch, GROWTH ₹3,499 / 6 users, PRO ₹6,999 / 15 users / multi-branch. Extra user ₹399, setup ₹4,999, yearly = 10× monthly, GST additional. Codes renamed in place (PROFESSIONAL→GROWTH, BUSINESS→PRO) with no data loss
+- [x] PostgreSQL Row Level Security (default deny, FORCE, tenant/system modes) on 10 tables
+- [x] Agency profile (business details, address, GSTIN) and logo upload
+- [x] Branches: create, edit, head office, activate/deactivate, assign manager, plan limits
+- [x] Staff: email invitations (single-use, 7-day, hashed tokens), accept with new or existing account, role and branch assignment, deactivate/reactivate, safe removal, seat limits
+- [x] 31 granular permissions, per-agency role customisation (owner-only), role hierarchy, branch-level scoping
+- [x] Team dashboard: totals, active, by branch, by role, seats
+- [x] Agency switcher limited to active memberships; membership re-verified on every request
+- [x] Audit logs for all administrative actions
+- [x] Unit, RLS, integration, cross-agency, branch-scope, invitation, concurrency (seats, branches, acceptance, pool) and E2E tests
+
+**Deferred**
+- Separate non-owner DB role for the app (RLS currently relies on FORCE). The script is ready in SETUP.md; needs a superuser
+- Upstream warning: Prisma 7.10's query interpreter sometimes issues parallel queries on a transaction connection (pg `DeprecationWarning`; harmless until pg 9). Our code runs transaction queries sequentially. Re-check on Prisma upgrades and keep `pg` < 9
+- Dev-only console warning from `next-themes` 0.4.6 (inline theme script); replace with a small built-in provider
+- Session/device management UI
+- Audit log viewer UI (`audit:read` permission exists)
+- Branch soft-delete UI (deactivate covers the need today)
 
 ## Phase 3: Leads and students
 

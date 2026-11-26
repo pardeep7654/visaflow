@@ -7,6 +7,7 @@ import { hashPassword, verifyAgainstDummy, verifyPassword } from "@/lib/security
 import type { RequestMeta } from "@/lib/security/request-meta";
 import { userRepository } from "@/server/repositories/user.repository";
 import { verificationTokenRepository } from "@/server/repositories/verification-token.repository";
+import { enterSystemMode } from "@/server/db/scoped";
 import { recordAudit } from "@/server/services/audit.service";
 import { RATE_LIMITS, enforceRateLimit } from "@/server/services/rate-limit.service";
 import { revokeAllUserSessions } from "@/server/services/session.service";
@@ -56,6 +57,8 @@ export async function registerUser(
   let created: { user: { id: string; name: string; email: string }; token: string };
   try {
     created = await prisma.$transaction(async (tx) => {
+    // Platform-level audit rows (agencyId NULL) require system mode under RLS.
+    await enterSystemMode(tx);
       const user = await userRepository.create(
         { name: input.name, email: input.email, passwordHash },
         tx,
@@ -104,6 +107,8 @@ export async function verifyEmail(token: string, meta: RequestMeta): Promise<Ver
   if (record.expiresAt.getTime() <= Date.now()) return "expired";
 
   return prisma.$transaction(async (tx) => {
+    // Platform-level audit rows (agencyId NULL) require system mode under RLS.
+    await enterSystemMode(tx);
     const consumed = await verificationTokenRepository.consume(record.id, tx);
     if (!consumed) return "already_verified" as const;
     await tx.user.update({ where: { id: record.userId }, data: { emailVerifiedAt: new Date() } });
@@ -227,6 +232,8 @@ export async function resetPassword(token: string, newPassword: string, meta: Re
   const passwordHash = await hashPassword(newPassword);
 
   const outcome = await prisma.$transaction(async (tx) => {
+    // Platform-level audit rows (agencyId NULL) require system mode under RLS.
+    await enterSystemMode(tx);
     const consumed = await verificationTokenRepository.consume(record.id, tx);
     if (!consumed) return "invalid" as const;
     const now = new Date();

@@ -18,8 +18,9 @@
 // =============================================================================
 
 generator client {
-  provider = "prisma-client"
-  output   = "../src/generated/prisma"
+  provider        = "prisma-client"
+  output          = "../src/generated/prisma"
+  previewFeatures = ["partialIndexes"]
 }
 
 datasource db {
@@ -62,10 +63,11 @@ enum MembershipStatus {
   REMOVED
 }
 
+/// Internal plan codes (brochure names: Starter, Growth, Pro).
 enum PlanCode {
   STARTER
-  PROFESSIONAL
-  BUSINESS
+  GROWTH
+  PRO
 }
 
 enum BillingCycle {
@@ -118,12 +120,14 @@ model User {
   updatedAt        DateTime     @updatedAt
   deletedAt        DateTime?
 
-  memberships        Membership[]        @relation("MembershipUser")
-  invitedMemberships Membership[]        @relation("MembershipInvitedBy")
-  sessions           Session[]
-  verificationTokens VerificationToken[]
-  createdAgencies    Agency[]            @relation("AgencyCreatedBy")
-  auditLogs          AuditLog[]
+  memberships         Membership[]        @relation("MembershipUser")
+  invitedMemberships  Membership[]        @relation("MembershipInvitedBy")
+  sessions            Session[]
+  verificationTokens  VerificationToken[]
+  createdAgencies     Agency[]            @relation("AgencyCreatedBy")
+  auditLogs           AuditLog[]
+  invitationsSent     Invitation[]        @relation("InvitationInvitedBy")
+  invitationsAccepted Invitation[]        @relation("InvitationAcceptedBy")
 
   @@index([status])
 }
@@ -174,6 +178,10 @@ model Agency {
   name                  String
   slug                  String       @unique
   legalName             String?
+  /// Business details
+  registrationNumber    String?
+  establishedYear       Int?
+  about                 String?
   email                 String
   phone                 String
   website               String?
@@ -200,32 +208,57 @@ model Agency {
   subEvents    SubscriptionEvent[]
   usage        UsageRecord[]
   auditLogs    AuditLog[]
+  logo         AgencyLogo?
+  invitations  Invitation[]
+  rolePolicies AgencyRolePolicy[]
 
   @@index([status])
 }
 
+/// Agency logo stored in the database (small, validated raster images only —
+/// never SVG). Served through an authenticated route handler.
+model AgencyLogo {
+  agencyId  String   @id @db.Uuid
+  data      Bytes
+  mimeType  String
+  sizeBytes Int
+  updatedAt DateTime @updatedAt
+
+  agency Agency @relation(fields: [agencyId], references: [id], onDelete: Cascade)
+}
+
 model Branch {
-  id           String    @id @default(uuid(7)) @db.Uuid
-  agencyId     String    @db.Uuid
-  name         String
-  code         String
-  phone        String?
-  email        String?
-  addressLine1 String?
-  city         String
-  state        String
-  postalCode   String?
-  isHeadOffice Boolean   @default(false)
-  isActive     Boolean   @default(true)
-  createdAt    DateTime  @default(now())
-  updatedAt    DateTime  @updatedAt
-  deletedAt    DateTime?
+  id                  String    @id @default(uuid(7)) @db.Uuid
+  agencyId            String    @db.Uuid
+  name                String
+  code                String
+  phone               String?
+  email               String?
+  addressLine1        String?
+  addressLine2        String?
+  city                String
+  state               String
+  postalCode          String?
+  isHeadOffice        Boolean   @default(false)
+  /// Membership (same agency) that manages this branch.
+  managerMembershipId String?   @db.Uuid
+  isActive            Boolean   @default(true)
+  createdAt           DateTime  @default(now())
+  updatedAt           DateTime  @updatedAt
+  deletedAt           DateTime?
 
   agency      Agency       @relation(fields: [agencyId], references: [id], onDelete: Restrict)
-  memberships Membership[]
+  memberships Membership[] @relation("MembershipBranch")
+  invitations Invitation[]
+  // Composite FK: the manager must be a membership of the SAME agency.
+  manager     Membership?  @relation("BranchManager", fields: [agencyId, managerMembershipId], references: [agencyId, id], onDelete: Restrict)
 
   @@unique([agencyId, id])
   @@unique([agencyId, code])
+  /// A membership manages at most one branch.
+  @@unique([agencyId, managerMembershipId])
+  /// Exactly one live head office per agency.
+  @@unique([agencyId], map: "Branch_one_head_office_per_agency", where: raw("(\"isHeadOffice\" = true AND \"deletedAt\" IS NULL)"))
   @@index([agencyId, isActive])
 }
 
@@ -233,27 +266,76 @@ model Branch {
 /// agencies; the active tenant is resolved from the URL slug + this row,
 /// never from a client-supplied agencyId.
 model Membership {
-  id          String           @id @default(uuid(7)) @db.Uuid
-  agencyId    String           @db.Uuid
-  userId      String           @db.Uuid
-  role        MembershipRole
-  status      MembershipStatus @default(ACTIVE)
-  branchId    String?          @db.Uuid
-  invitedById String?          @db.Uuid
-  joinedAt    DateTime?
-  createdAt   DateTime         @default(now())
-  updatedAt   DateTime         @updatedAt
+  id            String           @id @default(uuid(7)) @db.Uuid
+  agencyId      String           @db.Uuid
+  userId        String           @db.Uuid
+  role          MembershipRole
+  status        MembershipStatus @default(ACTIVE)
+  branchId      String?          @db.Uuid
+  invitedById   String?          @db.Uuid
+  joinedAt      DateTime?
+  /// When the member was last deactivated / removed (null while active).
+  deactivatedAt DateTime?
+  removedAt     DateTime?
+  createdAt     DateTime         @default(now())
+  updatedAt     DateTime         @updatedAt
 
-  agency    Agency  @relation(fields: [agencyId], references: [id], onDelete: Restrict)
-  user      User    @relation("MembershipUser", fields: [userId], references: [id], onDelete: Restrict)
-  invitedBy User?   @relation("MembershipInvitedBy", fields: [invitedById], references: [id], onDelete: SetNull)
+  agency        Agency  @relation(fields: [agencyId], references: [id], onDelete: Restrict)
+  user          User    @relation("MembershipUser", fields: [userId], references: [id], onDelete: Restrict)
+  invitedBy     User?   @relation("MembershipInvitedBy", fields: [invitedById], references: [id], onDelete: SetNull)
   // Composite FK: a membership can only point at a branch of the SAME agency.
-  branch    Branch? @relation(fields: [agencyId, branchId], references: [agencyId, id], onDelete: Restrict)
+  branch        Branch? @relation("MembershipBranch", fields: [agencyId, branchId], references: [agencyId, id], onDelete: Restrict)
+  managedBranch Branch? @relation("BranchManager")
 
   @@unique([agencyId, userId])
   @@unique([agencyId, id])
   @@index([userId, status])
   @@index([agencyId, role])
+}
+
+/// Staff invitation. The raw token exists only in the emailed link; only its
+/// SHA-256 hash is stored. Single-use (acceptedAt) and expiring (expiresAt).
+model Invitation {
+  id               String         @id @default(uuid(7)) @db.Uuid
+  agencyId         String         @db.Uuid
+  email            String
+  role             MembershipRole
+  branchId         String?        @db.Uuid
+  tokenHash        String         @unique
+  invitedById      String         @db.Uuid
+  expiresAt        DateTime
+  acceptedAt       DateTime?
+  acceptedByUserId String?        @db.Uuid
+  revokedAt        DateTime?
+  createdAt        DateTime       @default(now())
+  updatedAt        DateTime       @updatedAt
+
+  agency     Agency  @relation(fields: [agencyId], references: [id], onDelete: Restrict)
+  // Composite FK: an invitation can only target a branch of the SAME agency.
+  branch     Branch? @relation(fields: [agencyId, branchId], references: [agencyId, id], onDelete: Restrict)
+  invitedBy  User    @relation("InvitationInvitedBy", fields: [invitedById], references: [id], onDelete: Restrict)
+  acceptedBy User?   @relation("InvitationAcceptedBy", fields: [acceptedByUserId], references: [id], onDelete: SetNull)
+
+  @@unique([agencyId, id])
+  /// At most one open (unaccepted, unrevoked) invitation per email per agency.
+  @@unique([agencyId, email], map: "Invitation_one_open_per_email", where: raw("(\"acceptedAt\" IS NULL AND \"revokedAt\" IS NULL)"))
+  @@index([agencyId, createdAt])
+}
+
+/// Per-agency override of a role's permission set. Absent row = defaults from
+/// src/lib/permissions.ts. OWNER is never overridable.
+model AgencyRolePolicy {
+  id          String         @id @default(uuid(7)) @db.Uuid
+  agencyId    String         @db.Uuid
+  role        MembershipRole
+  permissions String[]
+  updatedById String?        @db.Uuid
+  createdAt   DateTime       @default(now())
+  updatedAt   DateTime       @updatedAt
+
+  agency Agency @relation(fields: [agencyId], references: [id], onDelete: Restrict)
+
+  @@unique([agencyId, role])
 }
 
 // -----------------------------------------------------------------------------
@@ -269,10 +351,16 @@ model Plan {
   yearlyPrice           Decimal  @db.Decimal(12, 2)
   currency              String   @default("INR")
   trialDays             Int      @default(14)
+  /// Included users (seats). Agencies can buy extra seats (Subscription.extraSeats).
   maxStaff              Int
   maxBranches           Int
-  maxLeadsPerMonth      Int?
+  /// Active clients allowed; null = unlimited.
+  maxActiveClients      Int?
   maxStorageMb          Int
+  /// Price per extra user per month (GST additional).
+  extraUserMonthlyPrice Decimal  @default(0) @db.Decimal(12, 2)
+  /// One-time setup + Excel migration fee (waived on yearly billing).
+  setupFee              Decimal  @default(0) @db.Decimal(12, 2)
   /// Feature flags, e.g. { "whatsapp": true, "ai": false }
   features              Json     @default("{}")
   razorpayPlanIdMonthly String?
@@ -295,6 +383,8 @@ model Subscription {
   trialEndsAt            DateTime?
   currentPeriodStart     DateTime?
   currentPeriodEnd       DateTime?
+  /// Paid seats on top of plan.maxStaff.
+  extraSeats             Int                @default(0)
   cancelAtPeriodEnd      Boolean            @default(false)
   cancelledAt            DateTime?
   razorpaySubscriptionId String?            @unique

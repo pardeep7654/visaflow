@@ -3,21 +3,23 @@ import { prisma } from "@/lib/prisma";
 import { AppError } from "@/lib/errors";
 import { isUniqueViolation } from "@/lib/db-errors";
 import type { RequestMeta } from "@/lib/security/request-meta";
-import type { TenantContext } from "@/lib/tenant";
+import type { TenantContext } from "@/server/services/tenant-resolver";
 import { RESERVED_SLUGS, type CreateAgencyData } from "@/lib/validations/agency";
+import { withSystem, withTenant } from "@/server/db/scoped";
 import { recordAudit } from "@/server/services/audit.service";
 import { RATE_LIMITS, enforceRateLimit } from "@/server/services/rate-limit.service";
 
 /** Agencies a user can open, for the workspace picker and agency switcher. */
 export async function listUserWorkspaces(userId: string) {
-  const memberships = await prisma.membership.findMany({
+  // System mode: lists the user's own memberships across agencies (filtered by userId).
+  const memberships = await withSystem((tx) => tx.membership.findMany({
     where: { userId, status: "ACTIVE", agency: { deletedAt: null } },
     select: {
       role: true,
       agency: { select: { id: true, slug: true, name: true, city: true, state: true, status: true } },
     },
     orderBy: { createdAt: "asc" },
-  });
+  }));
   return memberships.map((m) => ({ ...m.agency, role: m.role }));
 }
 
@@ -25,7 +27,7 @@ export type Workspace = Awaited<ReturnType<typeof listUserWorkspaces>>[number];
 
 export async function isSlugAvailable(slug: string): Promise<boolean> {
   if (RESERVED_SLUGS.has(slug)) return false;
-  const existing = await prisma.agency.findUnique({ where: { slug }, select: { id: true } });
+  const existing = await withSystem((tx) => tx.agency.findUnique({ where: { slug }, select: { id: true } }));
   return !existing;
 }
 
@@ -55,7 +57,8 @@ export async function createAgency(userId: string, data: CreateAgencyData, meta:
   const trialEndsAt = new Date(now.getTime() + plan.trialDays * 24 * 60 * 60 * 1000);
 
   try {
-    return await prisma.$transaction(async (tx) => {
+    // System mode: the agency does not exist yet, so there is no tenant to scope to.
+    return await withSystem(async (tx) => {
       const agency = await tx.agency.create({
         data: {
           name: data.name,
@@ -143,23 +146,23 @@ export async function createAgency(userId: string, data: CreateAgencyData, meta:
 
 /** Phase 1 dashboard overview: only data that genuinely exists today. */
 export async function getAgencyOverview(ctx: TenantContext) {
-  const [agency, activeMembers, branches, subscription] = await Promise.all([
-    prisma.agency.findUniqueOrThrow({
+  return withTenant(ctx.agencyId, async (tx) => {
+    const agency = await tx.agency.findUniqueOrThrow({
       where: { id: ctx.agencyId },
       select: { name: true, city: true, state: true, createdAt: true },
-    }),
-    prisma.membership.count({ where: { agencyId: ctx.agencyId, status: "ACTIVE" } }),
-    prisma.branch.count({ where: { agencyId: ctx.agencyId, deletedAt: null, isActive: true } }),
-    prisma.subscription.findUnique({
+    });
+    const activeMembers = await tx.membership.count({ where: { agencyId: ctx.agencyId, status: "ACTIVE" } });
+    const branches = await tx.branch.count({ where: { agencyId: ctx.agencyId, deletedAt: null, isActive: true } });
+    const subscription = await tx.subscription.findUnique({
       where: { agencyId: ctx.agencyId },
       select: {
         status: true,
         trialEndsAt: true,
         currentPeriodEnd: true,
+        extraSeats: true,
         plan: { select: { name: true, maxStaff: true, maxBranches: true } },
       },
-    }),
-  ]);
-
-  return { agency, activeMembers, branches, subscription };
+    });
+    return { agency, activeMembers, branches, subscription };
+  });
 }

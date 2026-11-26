@@ -11,12 +11,25 @@ import { AVAILABLE_PHASE, NAV_GROUPS } from "./nav-config";
  * items labelled "Soon" (with the roadmap phase in a tooltip) — never as
  * links to empty pages.
  */
-export function SidebarNav({ agencySlug, onNavigate }: { agencySlug: string; onNavigate?: () => void }) {
+export function SidebarNav({
+  agencySlug,
+  permissions,
+  onNavigate,
+}: {
+  agencySlug: string;
+  permissions: readonly string[];
+  onNavigate?: () => void;
+}) {
   const pathname = usePathname();
+  const allowed = new Set(permissions);
+  const groups = NAV_GROUPS.map((g) => ({
+    ...g,
+    items: g.items.filter((i) => !i.permission || allowed.has(i.permission)),
+  })).filter((g) => g.items.length > 0);
 
   return (
     <nav aria-label="Main" className="grid gap-6">
-      {NAV_GROUPS.map((group) => (
+      {groups.map((group) => (
         <div key={group.label}>
           <p className="mb-1.5 px-3 text-[0.68rem] font-semibold tracking-[0.14em] text-sidebar-muted uppercase">
             {group.label}

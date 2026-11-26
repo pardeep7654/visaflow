@@ -51,14 +51,22 @@ src/
 tests/{unit,integration,e2e}
 ```
 
-## 3. Data model (Phase 1)
+## 3. Data model (Phases 1–2)
 
 | Group | Models |
 |---|---|
 | Identity | `User`, `Session`, `VerificationToken` |
-| Tenancy | `Agency`, `Branch`, `Membership` |
+| Tenancy | `Agency`, `AgencyLogo`, `Branch`, `Membership`, `Invitation`, `AgencyRolePolicy` |
 | Billing | `Plan`, `Subscription`, `SubscriptionEvent`, `UsageRecord` |
 | Security | `AuditLog`, `RateLimitBucket` |
+
+Migrations: `20261118000000_init`, `20261125000001_plan_catalogue_brochure` (non-destructive enum/column renames), `20261125000002_agency_team_management` (additive), `20261125000003_row_level_security` (RLS policies).
+
+Database-level rules beyond foreign keys:
+- **One head office per agency**: partial unique index on `Branch(agencyId) WHERE isHeadOffice AND deletedAt IS NULL` (Prisma `partialIndexes` preview).
+- **One open invitation per email per agency**: partial unique index on `Invitation(agencyId, email) WHERE acceptedAt IS NULL AND revokedAt IS NULL`.
+- **Branch manager** is a composite FK `(agencyId, managerMembershipId) → Membership(agencyId, id)`, and a membership manages at most one branch.
+- Check constraints: logo ≤ 512 KB and PNG/JPEG/WebP only, lowercase invitation emails, non-negative extra seats.
 
 Conventions:
 
@@ -85,16 +93,53 @@ Conventions:
 
 - The active tenant comes from the **URL slug plus a verified membership**: `requireTenant(slug)` looks up an `ACTIVE` membership of the *current session user* in a non-deleted agency. A client-supplied `agencyId` is never trusted.
 - Non-members get **404**, not 403, so agency existence isn't disclosed. Suspended agencies redirect to the workspace list.
-- `requireTenant` is memoised per request with React `cache()`.
-- Every tenant query filters by `ctx.agencyId`, and composite FKs back that up at the database level.
-- **Phase 2 adds**:
-  - a tenant-scoped Prisma client (`forTenant(ctx)`) that injects `agencyId` into every query
-  - PostgreSQL **Row Level Security**: policies on `agencyId = current_setting('app.agency_id')::uuid`, set per transaction with `set_config(..., true)`, `FORCE ROW LEVEL SECURITY`, and a separate non-owner runtime role so policies apply to the app connection
-  - cross-tenant isolation test suites.
+- `resolveTenant` is memoised per request with React `cache()`. The pure lookup lives in `src/server/services/tenant-resolver.ts` (no Auth.js dependency), so integration tests exercise the production code path.
+- Server Actions take the slug only to pick *which* of the caller's memberships to use (`runTenantAction` → `tenantForAction`). Role, permissions, branch scope and `agencyId` always come from the server.
+- Every tenant query filters by `ctx.agencyId`, composite FKs prevent cross-agency links, and **Row Level Security** enforces isolation inside PostgreSQL.
+
+### Row Level Security (defence in depth)
+
+Ten tables (`Agency`, `Branch`, `Membership`, `Invitation`, `AgencyRolePolicy`, `AgencyLogo`, `Subscription`, `SubscriptionEvent`, `UsageRecord`, `AuditLog`) have `ENABLE` and `FORCE ROW LEVEL SECURITY`. `FORCE` is needed because the app connects as the table owner, which otherwise bypasses RLS.
+
+The model is **default deny**. A transaction must declare a mode through transaction-local settings, applied by `src/server/db/scoped.ts`:
+
+| Helper | Settings | Sees |
+|---|---|---|
+| `withTenant(agencyId, fn)` | `app.rls_mode='tenant'`, `app.agency_id=<uuid>` | only that agency's rows (reads **and** writes, via `WITH CHECK`) |
+| `withSystem(fn)` | `app.rls_mode='system'` | all rows. Only for vetted cross-tenant paths: login membership lookup, workspace list, onboarding, invitation acceptance, platform audit events |
+| *(nothing)* | — | **no rows** |
+
+A forgotten `where agencyId` therefore returns nothing instead of another agency's data. The settings are `set_config(..., true)`, so they never leak to the next transaction on a pooled connection (tested). Platform audit rows (`agencyId IS NULL`) are invisible to tenants.
+
+Rules for developers:
+- Never query tenant tables with the root `prisma` client. Use `withTenant` / `withSystem`.
+- Inside a transaction, run queries **sequentially**. A transaction is one connection; `Promise.all` on it is unsafe.
+- Data migrations touching these tables must start with `SELECT set_config('app.rls_mode','system',true)`.
+- **Runtime privileges (verified 2026-11-26):** the app role has no `SUPERUSER`/`BYPASSRLS`/`CREATEROLE` and belongs to no privileged role, but it **owns** the tables. RLS therefore fully protects against application bugs, but not against arbitrary SQL execution as the app user (an owner can `ALTER TABLE … NO FORCE ROW LEVEL SECURITY`). Pre-production hardening: a non-owner `visaflow_app` role with DML-only grants (script in SETUP.md).
+- **Guardrail:** `tests/integration/security-review.test.ts` fails if `withSystem`/`enterSystemMode` appears in any file outside a reviewed allowlist.
+- **Concurrency (tested):** simultaneous invitations, branch creations and invitation acceptances cannot exceed plan limits or double-join; 40 interleaved tenant transactions on the pool never see each other's rows.
+
+### Branch-level access
+
+Members holding `branches:all` (Owner, Admin, Accountant by default) work across the agency. Everyone else is restricted to their own branch (`ctx.branchScope`). `branchScopeWhere(ctx)` filters lists, and `inBranchScope(ctx, id)` guards single records. Out-of-scope records look the same as missing ones (`NOT_FOUND`). Branch-restricted roles must be assigned a branch.
 
 ## 6. Authorization
 
-`src/lib/permissions.ts` maps roles to `resource:action` permissions. Code checks **permissions, never roles** (`requirePermission(ctx, "leads:assign")`). The matrix is unit-tested. Owner-only: `billing:manage`.
+`src/lib/permissions.ts` defines 31 grouped `resource:action` permissions and default sets per role. Code checks **permissions, never roles** (`requirePermission(ctx, "team:manage")`).
+
+- **Owner-only**: `billing:manage`, `roles:manage`. These can never be granted to another role.
+- **Per-agency customisation**: owners can change any non-owner role's permissions (`AgencyRolePolicy`). The change applies on the member's next request.
+- **Role hierarchy** (`src/lib/team-rules.ts`): `team:manage` says *whether* you may manage staff; rank says *whom*. Owner > Admin > Branch Manager > front-line roles. Owners may assign any role; others only roles below their own.
+- **Invariants**: nobody changes their own access, and an agency always keeps at least one active owner.
+- Navigation hides modules the member lacks permission for (UX only). Pages return 404 and actions return `FORBIDDEN` regardless.
+
+## 6a. Staff invitations
+
+- 256-bit token; only its SHA-256 hash is stored. Expires after 7 days and is **single use**: an atomic `updateMany … WHERE acceptedAt IS NULL AND revokedAt IS NULL AND expiresAt > now`.
+- "Resend" issues a new token, so the old link stops working. Re-inviting the same email revokes the previous open invitation.
+- Acceptance runs in system mode, authorised by the token. Existing accounts must be signed in with the invited email. New people create an account on the invite page, already verified because the single-use link proves they control the mailbox, and are signed in.
+- Seats = active members + open, unexpired invitations, against `plan.maxStaff + subscription.extraSeats`. They're checked under a `SELECT … FOR UPDATE` lock on the subscription row, so concurrent invites can't oversell. The check happens on invite, accept and reactivate.
+- Removing a member sets the status to `REMOVED` (row kept for history); the user account and their other agency memberships are untouched. Deactivation and removal take effect on the member's next request.
 
 ## 7. Security controls (Phase 1)
 
@@ -125,3 +170,7 @@ Planned for later phases: nonce-based CSP (Phase 8), encrypted integration crede
 - **ADR-004: `cacheComponents` disabled.** Next 16.4 enables Cache Components by default. Almost every CRM screen is per-user and per-tenant, so it would add Suspense and validation overhead for little benefit. Revisit for marketing pages.
 - **ADR-005: Server Actions return `ActionResult`** and do not redirect, except form-only actions such as email verification. The client navigates, which keeps error handling explicit.
 - **ADR-006: Nav items for unbuilt modules are shown disabled with "Soon"** instead of linking to placeholder pages. There are no fake buttons.
+- **ADR-007: Default-deny RLS with explicit tenant/system transactions** rather than a Prisma extension that silently injects settings. It's explicit, testable and greppable, and the "system" call sites are few and reviewed.
+- **ADR-008: Agency logos stored in PostgreSQL** (`AgencyLogo`, ≤ 512 KB, type checked by magic bytes, never SVG) and served by an authenticated route with `nosniff`, a sandbox CSP and private caching. Object storage arrives with documents in Phase 4.
+- **ADR-009: Plan catalogue in code** (`src/lib/billing/catalogue.ts`), upserted by the seed, until the super-admin plan editor exists (Phase 8).
+- **ADR-010: Validation schemas must be idempotent.** Forms parse on the client and the action parses the *output* again, so "" → null transforms must also accept null. A unit test asserts `parse(parse(x))` for every form schema.

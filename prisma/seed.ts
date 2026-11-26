@@ -1,8 +1,8 @@
 /**
  * Seed script (run with `npm run db:seed`).
  *
- * 1. Plan catalogue — reference data, idempotent upsert, safe in every
- *    environment. Prices are placeholders to be confirmed by the business.
+ * 1. Plan catalogue — reference data from src/lib/billing/catalogue.ts
+ *    (approved brochure pricing). Idempotent upsert, safe in every environment.
  * 2. Demo agency + owner — ONLY when SEED_DEMO=true and NODE_ENV !== production.
  */
 import "dotenv/config";
@@ -10,64 +10,38 @@ import { randomBytes } from "node:crypto";
 import { PrismaPg } from "@prisma/adapter-pg";
 import { hash } from "@node-rs/argon2";
 import { PrismaClient } from "../src/generated/prisma/client";
+import { BILLING_RULES, PLAN_CATALOGUE } from "../src/lib/billing/catalogue";
 
 const connectionString = process.env.DATABASE_URL;
 if (!connectionString) throw new Error("DATABASE_URL is not set");
 
 const prisma = new PrismaClient({ adapter: new PrismaPg({ connectionString }) });
 
-const PLANS = [
-  {
-    code: "STARTER" as const,
-    name: "Starter",
-    description: "For a single-office consultancy getting organised.",
-    monthlyPrice: "1999.00",
-    yearlyPrice: "19990.00",
-    maxStaff: 3,
-    maxBranches: 1,
-    maxLeadsPerMonth: 500,
-    maxStorageMb: 5 * 1024,
-    features: { whatsapp: false, ai: false, automation: false },
-    sortOrder: 1,
-  },
-  {
-    code: "PROFESSIONAL" as const,
-    name: "Professional",
-    description: "For growing agencies with multiple counsellors.",
-    monthlyPrice: "4999.00",
-    yearlyPrice: "49990.00",
-    maxStaff: 10,
-    maxBranches: 3,
-    maxLeadsPerMonth: 3000,
-    maxStorageMb: 25 * 1024,
-    features: { whatsapp: true, ai: true, automation: false },
-    sortOrder: 2,
-  },
-  {
-    code: "BUSINESS" as const,
-    name: "Business",
-    description: "For multi-branch agencies that need automation and scale.",
-    monthlyPrice: "9999.00",
-    yearlyPrice: "99990.00",
-    maxStaff: 30,
-    maxBranches: 10,
-    maxLeadsPerMonth: null,
-    maxStorageMb: 100 * 1024,
-    features: { whatsapp: true, ai: true, automation: true },
-    sortOrder: 3,
-  },
-];
-
 async function seedPlans() {
-  for (const plan of PLANS) {
-    await prisma.plan.upsert({
-      where: { code: plan.code },
-      // Do not overwrite prices/limits an admin may have changed later.
-      update: {},
-      create: { ...plan, trialDays: 14 },
-    });
+  for (const plan of PLAN_CATALOGUE) {
+    const data = {
+      name: plan.name,
+      description: plan.description,
+      monthlyPrice: plan.monthlyPrice,
+      yearlyPrice: plan.yearlyPrice,
+      currency: BILLING_RULES.currency,
+      trialDays: BILLING_RULES.trialDays,
+      maxStaff: plan.maxStaff,
+      maxBranches: plan.maxBranches,
+      maxActiveClients: plan.maxActiveClients,
+      maxStorageMb: plan.maxStorageMb,
+      extraUserMonthlyPrice: BILLING_RULES.extraUserMonthlyPrice,
+      setupFee: BILLING_RULES.setupFee,
+      features: plan.features,
+      sortOrder: plan.sortOrder,
+      isActive: true,
+    };
+    // The catalogue module is the source of truth until the super-admin plan
+    // editor exists (Phase 8), so existing rows are updated to match it.
+    // Razorpay plan ids are never touched here.
+    await prisma.plan.upsert({ where: { code: plan.code }, update: data, create: { code: plan.code, ...data } });
   }
-  console.log(`✓ Plans ensured: ${PLANS.map((p) => p.code).join(", ")}`);
+  console.log(`✓ Plans upserted: ${PLAN_CATALOGUE.map((p) => `${p.code} ₹${p.monthlyPrice}/mo`).join(", ")}`);
 }
 
 async function seedDemo() {
@@ -86,9 +60,11 @@ async function seedDemo() {
   const passwordHash = await hash(password, { algorithm: 2, memoryCost: 19_456, timeCost: 2, parallelism: 1 });
   const starter = await prisma.plan.findUniqueOrThrow({ where: { code: "STARTER" } });
   const now = new Date();
-  const trialEndsAt = new Date(now.getTime() + 14 * 86_400_000);
+  const trialEndsAt = new Date(now.getTime() + BILLING_RULES.trialDays * 86_400_000);
 
   await prisma.$transaction(async (tx) => {
+    // Row Level Security: seeding tenant tables is a system operation.
+    await tx.$queryRaw`SELECT set_config('app.rls_mode', 'system', true)`;
     const user = await tx.user.create({
       data: { email, name: "Demo Owner", passwordHash, emailVerifiedAt: now },
     });

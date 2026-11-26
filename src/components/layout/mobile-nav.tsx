@@ -8,7 +8,7 @@ import { Logo } from "@/components/brand/logo";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { SidebarNav } from "./sidebar-nav";
 
-export function MobileNav({ agencySlug, agencyName }: { agencySlug: string; agencyName: string }) {
+export function MobileNav({ agencySlug, agencyName, permissions }: { agencySlug: string; agencyName: string; permissions: readonly string[] }) {
   const [open, setOpen] = useState(false);
   return (
     <Sheet open={open} onOpenChange={setOpen}>
@@ -25,7 +25,7 @@ export function MobileNav({ agencySlug, agencyName }: { agencySlug: string; agen
         </div>
         <ScrollArea className="h-[calc(100dvh-4rem)]">
           <div className="px-3 py-5">
-            <SidebarNav agencySlug={agencySlug} onNavigate={() => setOpen(false)} />
+            <SidebarNav agencySlug={agencySlug} permissions={permissions} onNavigate={() => setOpen(false)} />
           </div>
         </ScrollArea>
       </SheetContent>

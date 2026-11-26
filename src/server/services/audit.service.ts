@@ -3,6 +3,7 @@ import { prisma } from "@/lib/prisma";
 import { logger } from "@/lib/logger";
 import { redactSensitive } from "@/lib/security/sanitize";
 import type { DbClient } from "@/server/repositories/types";
+import { withSystem } from "@/server/db/scoped";
 import type { Prisma } from "@/generated/prisma/client";
 
 export type AuditAction =
@@ -14,7 +15,26 @@ export type AuditAction =
   | "auth.logout"
   | "auth.password_reset_requested"
   | "auth.password_reset_completed"
-  | "agency.created";
+  | "agency.created"
+  | "agency.updated"
+  | "agency.logo_updated"
+  | "agency.logo_removed"
+  | "branch.created"
+  | "branch.updated"
+  | "branch.activated"
+  | "branch.deactivated"
+  | "branch.head_office_changed"
+  | "branch.manager_assigned"
+  | "invitation.created"
+  | "invitation.resent"
+  | "invitation.revoked"
+  | "invitation.accepted"
+  | "member.access_changed"
+  | "member.deactivated"
+  | "member.reactivated"
+  | "member.removed"
+  | "roles.permissions_updated"
+  | "roles.permissions_reset";
 
 export type AuditEntry = {
   action: AuditAction;
@@ -29,7 +49,9 @@ export type AuditEntry = {
 
 /**
  * Writes an audit record. Pass a transaction client to make the audit entry
- * atomic with the change it describes. Metadata is redacted defensively.
+ * atomic with the change it describes (the transaction's RLS mode must allow
+ * the row: tenant mode for the same agency, or system mode). Without a
+ * transaction the write runs in system mode. Metadata is redacted defensively.
  */
 export async function recordAudit(entry: AuditEntry, db: DbClient = prisma): Promise<void> {
   const data = {
@@ -49,7 +71,7 @@ export async function recordAudit(entry: AuditEntry, db: DbClient = prisma): Pro
     return;
   }
   try {
-    await db.auditLog.create({ data });
+    await withSystem((tx) => tx.auditLog.create({ data }));
   } catch (err) {
     // Standalone audit writes must never break the user flow.
     logger.error("audit.write_failed", err, { action: entry.action });

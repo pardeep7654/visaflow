@@ -18,6 +18,7 @@ const PUBLIC_PATHS = new Set([
   "/verify-email",
   "/forgot-password",
   "/reset-password",
+  "/invite",
 ]);
 
 const PUBLIC_PREFIXES = ["/api/auth/", "/api/health", "/api/webhooks/"];

@@ -1,120 +1,114 @@
 import type { MembershipRole } from "@/generated/prisma/enums";
 
 /**
- * Permission catalogue. Format: "<resource>:<action>".
- * Roles map to permissions here, in one place; server code checks permissions,
- * never roles directly, so roles can evolve without touching business logic.
+ * Permission catalogue — format "<resource>:<action>".
+ *
+ * Server code checks PERMISSIONS, never role names. Each role has a default
+ * permission set (below); an agency owner can customise non-owner roles per
+ * agency (AgencyRolePolicy). Owner-only permissions can never be granted to
+ * other roles.
  */
-export const PERMISSIONS = [
-  "agency:read",
-  "agency:update",
-  "billing:manage",
-  "integrations:manage",
-  "team:read",
-  "team:manage",
-  "branches:read",
-  "branches:manage",
-  "leads:read",
-  "leads:read_all",
-  "leads:write",
-  "leads:assign",
-  "leads:delete",
-  "leads:import_export",
-  "students:read",
-  "students:write",
-  "applications:read",
-  "applications:write",
-  "documents:read",
-  "documents:write",
-  "documents:verify",
-  "tasks:read",
-  "tasks:write",
-  "finance:read",
-  "finance:write",
-  "reports:read",
-  "audit:read",
-  "ai:use",
-  "whatsapp:use",
+export const PERMISSION_GROUPS = [
+  {
+    key: "agency",
+    label: "Agency",
+    permissions: [
+      { key: "agency:settings", label: "Edit agency profile & logo" },
+      { key: "roles:manage", label: "Customise role permissions", ownerOnly: true },
+      { key: "billing:manage", label: "Manage subscription & billing", ownerOnly: true },
+      { key: "audit:read", label: "View audit log" },
+    ],
+  },
+  {
+    key: "team",
+    label: "Team & branches",
+    permissions: [
+      { key: "team:read", label: "View team members" },
+      { key: "team:manage", label: "Invite & manage staff" },
+      { key: "branches:read", label: "View branches" },
+      { key: "branches:manage", label: "Create & edit branches" },
+      { key: "branches:all", label: "Access all branches (otherwise own branch only)" },
+    ],
+  },
+  {
+    key: "leads",
+    label: "Leads & enquiries",
+    permissions: [
+      { key: "leads:create", label: "Create leads" },
+      { key: "leads:read", label: "View assigned leads" },
+      { key: "leads:read_all", label: "View all leads in scope" },
+      { key: "leads:update", label: "Edit leads" },
+      { key: "leads:delete", label: "Delete leads" },
+      { key: "leads:assign", label: "Assign leads to counsellors" },
+      { key: "leads:import_export", label: "Import / export CSV" },
+    ],
+  },
+  {
+    key: "clients",
+    label: "Students & applications",
+    permissions: [
+      { key: "students:create", label: "Create student profiles" },
+      { key: "students:read", label: "View student profiles" },
+      { key: "students:update", label: "Edit student profiles" },
+      { key: "students:delete", label: "Delete student profiles" },
+      { key: "applications:read", label: "View applications" },
+      { key: "applications:manage", label: "Create & progress applications" },
+    ],
+  },
+  {
+    key: "documents",
+    label: "Documents",
+    permissions: [
+      { key: "documents:read", label: "View documents" },
+      { key: "documents:upload", label: "Upload documents" },
+      { key: "documents:verify", label: "Verify documents" },
+    ],
+  },
+  {
+    key: "work",
+    label: "Work & communication",
+    permissions: [
+      { key: "tasks:manage", label: "Manage follow-ups & tasks" },
+      { key: "whatsapp:use", label: "Use WhatsApp & SMS" },
+      { key: "ai:use", label: "Use AI assistant" },
+    ],
+  },
+  {
+    key: "finance",
+    label: "Finance & reports",
+    permissions: [
+      { key: "payments:read", label: "View invoices & payments" },
+      { key: "payments:manage", label: "Create invoices & record payments" },
+      { key: "reports:view", label: "View reports" },
+    ],
+  },
 ] as const;
 
-export type Permission = (typeof PERMISSIONS)[number];
+type Group = (typeof PERMISSION_GROUPS)[number];
+export type Permission = Group["permissions"][number]["key"];
 
-const ALL: readonly Permission[] = PERMISSIONS;
+export const PERMISSIONS: readonly Permission[] = PERMISSION_GROUPS.flatMap((g) =>
+  g.permissions.map((p) => p.key),
+);
 
-const ADMIN: readonly Permission[] = PERMISSIONS.filter((p) => p !== "billing:manage");
+export const OWNER_ONLY_PERMISSIONS: ReadonlySet<Permission> = new Set(
+  PERMISSION_GROUPS.flatMap((g) =>
+    g.permissions.filter((p) => "ownerOnly" in p && p.ownerOnly).map((p) => p.key),
+  ),
+);
 
-const BRANCH_MANAGER: readonly Permission[] = [
-  "agency:read",
-  "team:read",
-  "branches:read",
-  "leads:read",
-  "leads:read_all",
-  "leads:write",
-  "leads:assign",
-  "leads:import_export",
-  "students:read",
-  "students:write",
-  "applications:read",
-  "applications:write",
-  "documents:read",
-  "documents:write",
-  "documents:verify",
-  "tasks:read",
-  "tasks:write",
-  "finance:read",
-  "reports:read",
-  "ai:use",
-  "whatsapp:use",
-];
+export function isPermission(value: string): value is Permission {
+  return (PERMISSIONS as readonly string[]).includes(value);
+}
 
-const COUNSELLOR: readonly Permission[] = [
-  "agency:read",
-  "branches:read",
-  "leads:read",
-  "leads:write",
-  "students:read",
-  "students:write",
-  "applications:read",
-  "applications:write",
-  "documents:read",
-  "documents:write",
-  "tasks:read",
-  "tasks:write",
-  "ai:use",
-  "whatsapp:use",
-];
-
-const ACCOUNTANT: readonly Permission[] = [
-  "agency:read",
-  "branches:read",
-  "students:read",
-  "finance:read",
-  "finance:write",
-  "reports:read",
-  "tasks:read",
-  "tasks:write",
-];
-
-const DOCUMENT_EXECUTIVE: readonly Permission[] = [
-  "agency:read",
-  "branches:read",
-  "students:read",
-  "applications:read",
-  "documents:read",
-  "documents:write",
-  "documents:verify",
-  "tasks:read",
-  "tasks:write",
-];
-
-export const ROLE_PERMISSIONS: Record<MembershipRole, ReadonlySet<Permission>> = {
-  OWNER: new Set(ALL),
-  ADMIN: new Set(ADMIN),
-  BRANCH_MANAGER: new Set(BRANCH_MANAGER),
-  COUNSELLOR: new Set(COUNSELLOR),
-  ACCOUNTANT: new Set(ACCOUNTANT),
-  DOCUMENT_EXECUTIVE: new Set(DOCUMENT_EXECUTIVE),
-};
+export const ROLES = [
+  "OWNER",
+  "ADMIN",
+  "BRANCH_MANAGER",
+  "COUNSELLOR",
+  "ACCOUNTANT",
+  "DOCUMENT_EXECUTIVE",
+] as const satisfies readonly MembershipRole[];
 
 export const ROLE_LABELS: Record<MembershipRole, string> = {
   OWNER: "Owner",
@@ -125,6 +119,92 @@ export const ROLE_LABELS: Record<MembershipRole, string> = {
   DOCUMENT_EXECUTIVE: "Document Executive",
 };
 
+export const ROLE_DESCRIPTIONS: Record<MembershipRole, string> = {
+  OWNER: "Full control including billing and role permissions.",
+  ADMIN: "Runs the agency day to day: team, branches and all client work.",
+  BRANCH_MANAGER: "Leads a branch: its staff, leads and files.",
+  COUNSELLOR: "Works their own leads, students and applications.",
+  ACCOUNTANT: "Invoices, payments and financial reports across branches.",
+  DOCUMENT_EXECUTIVE: "Collects, uploads and verifies client documents.",
+};
+
+const ADMIN_DEFAULTS = PERMISSIONS.filter((p) => !OWNER_ONLY_PERMISSIONS.has(p));
+
+/** Default permission sets. OWNER always has every permission. */
+export const DEFAULT_ROLE_PERMISSIONS: Record<MembershipRole, readonly Permission[]> = {
+  OWNER: PERMISSIONS,
+  ADMIN: ADMIN_DEFAULTS,
+  BRANCH_MANAGER: [
+    "team:read",
+    "branches:read",
+    "leads:create",
+    "leads:read",
+    "leads:read_all",
+    "leads:update",
+    "leads:assign",
+    "leads:import_export",
+    "students:create",
+    "students:read",
+    "students:update",
+    "applications:read",
+    "applications:manage",
+    "documents:read",
+    "documents:upload",
+    "documents:verify",
+    "tasks:manage",
+    "whatsapp:use",
+    "ai:use",
+    "payments:read",
+    "reports:view",
+  ],
+  COUNSELLOR: [
+    "branches:read",
+    "leads:create",
+    "leads:read",
+    "leads:update",
+    "students:create",
+    "students:read",
+    "students:update",
+    "applications:read",
+    "applications:manage",
+    "documents:read",
+    "documents:upload",
+    "tasks:manage",
+    "whatsapp:use",
+    "ai:use",
+  ],
+  ACCOUNTANT: [
+    "branches:read",
+    "branches:all",
+    "students:read",
+    "payments:read",
+    "payments:manage",
+    "reports:view",
+    "tasks:manage",
+  ],
+  DOCUMENT_EXECUTIVE: [
+    "branches:read",
+    "students:read",
+    "applications:read",
+    "documents:read",
+    "documents:upload",
+    "documents:verify",
+    "tasks:manage",
+  ],
+};
+
+/**
+ * Effective permissions for a role in an agency. `override` is the agency's
+ * AgencyRolePolicy.permissions (if any). Unknown strings are dropped and
+ * owner-only permissions can never be granted to non-owners.
+ */
+export function resolvePermissions(role: MembershipRole, override?: readonly string[] | null): ReadonlySet<Permission> {
+  if (role === "OWNER") return new Set(PERMISSIONS);
+  const source = override ?? DEFAULT_ROLE_PERMISSIONS[role];
+  return new Set(source.filter(isPermission).filter((p) => !OWNER_ONLY_PERMISSIONS.has(p)));
+}
+
+/** Default-permission check (no agency customisation). Prefer `can(ctx, …)` at runtime. */
 export function hasPermission(role: MembershipRole, permission: Permission): boolean {
-  return ROLE_PERMISSIONS[role].has(permission);
+  return resolvePermissions(role).has(permission);
 }

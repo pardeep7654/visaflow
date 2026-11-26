@@ -37,7 +37,6 @@ export function OnboardingForm({ defaultEmail, urlPrefix }: { defaultEmail: stri
   const { onSubmit, pending, formError } = useServerForm(form, createAgencyAction, {
     onSuccess: ({ slug }) => {
       router.replace(`/${slug}/dashboard?welcome=1`);
-      router.refresh();
     },
   });
 

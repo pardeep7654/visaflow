@@ -1,7 +1,9 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import { Building, CalendarClock, CircleCheck, CircleDashed, CreditCard, PartyPopper, Users } from "lucide-react";
 import { StatCard } from "@/components/shared/stat-card";
 import { FormAlert } from "@/components/shared/form-alert";
+import { ROLE_LABELS } from "@/lib/permissions";
 import { can, requireTenant } from "@/lib/tenant";
 import { getAgencyOverview } from "@/server/services/agency.service";
 
@@ -32,17 +34,22 @@ function greeting(): string {
 
 export default async function DashboardPage({ params, searchParams }: PageProps<"/[agencySlug]/dashboard">) {
   const { agencySlug } = await params;
-  const { welcome } = await searchParams;
+  const { welcome, joined } = await searchParams;
   const tenant = await requireTenant(agencySlug);
   const { agency, activeMembers, branches, subscription } = await getAgencyOverview(tenant);
 
   const trialDays = subscription?.status === "TRIALING" ? daysUntil(subscription.trialEndsAt) : null;
-  const showBilling = can(tenant, "billing:manage") || can(tenant, "agency:update");
+  const showBilling = can(tenant, "billing:manage") || can(tenant, "agency:settings");
 
-  const checklist = [
+  const seatLimit = subscription ? subscription.plan.maxStaff + subscription.extraSeats : null;
+  const checklist: { label: string; done: boolean; phase?: number; href?: string }[] = [
     { label: "Create your account and verify your email", done: true },
     { label: "Set up your agency workspace", done: true },
-    { label: "Add branches and invite your team", done: false, phase: 2 },
+    {
+      label: "Invite your team",
+      done: activeMembers > 1,
+      href: can(tenant, "team:manage") ? `/${tenant.agencySlug}/team` : undefined,
+    },
     { label: "Capture your first lead", done: false, phase: 3 },
     { label: "Open your first visa application", done: false, phase: 4 },
   ];
@@ -55,6 +62,14 @@ export default async function DashboardPage({ params, searchParams }: PageProps<
             <PartyPopper className="size-4" /> {agency.name} is ready.
           </span>{" "}
           Your Head Office branch has been created and your trial has started.
+        </FormAlert>
+      ) : null}
+      {joined === "1" ? (
+        <FormAlert tone="success">
+          <span className="inline-flex items-center gap-1.5 font-semibold">
+            <PartyPopper className="size-4" /> Welcome to {agency.name}!
+          </span>{" "}
+          You&apos;ve joined the team as {ROLE_LABELS[tenant.role]}.
         </FormAlert>
       ) : null}
 
@@ -72,7 +87,7 @@ export default async function DashboardPage({ params, searchParams }: PageProps<
           label="Active team members"
           value={activeMembers}
           icon={Users}
-          sub={subscription ? `Plan allows ${subscription.plan.maxStaff}` : undefined}
+          sub={seatLimit !== null ? `${seatLimit} user${seatLimit === 1 ? "" : "s"} on your plan` : undefined}
         />
         <StatCard
           label="Branches"
@@ -125,9 +140,15 @@ export default async function DashboardPage({ params, searchParams }: PageProps<
               ) : (
                 <CircleDashed className="size-5 shrink-0 text-muted-foreground" aria-label="Not yet available" />
               )}
-              <span className={item.done ? "text-muted-foreground line-through decoration-muted-foreground/40" : ""}>
-                {item.label}
-              </span>
+              {item.href && !item.done ? (
+                <Link href={item.href} className="font-medium text-primary hover:underline">
+                  {item.label}
+                </Link>
+              ) : (
+                <span className={item.done ? "text-muted-foreground line-through decoration-muted-foreground/40" : ""}>
+                  {item.label}
+                </span>
+              )}
               {!item.done && item.phase ? (
                 <span className="ml-auto rounded-md bg-muted px-2 py-0.5 text-xs font-medium text-muted-foreground">
                   Phase {item.phase}

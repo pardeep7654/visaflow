@@ -15,6 +15,7 @@ import {
   Wallet,
   type LucideIcon,
 } from "lucide-react";
+import type { Permission } from "@/lib/permissions";
 
 export type NavItem = {
   label: string;
@@ -23,12 +24,14 @@ export type NavItem = {
   icon: LucideIcon;
   /** Roadmap phase in which the module ships. Items are only links once built. */
   phase: number;
+  /** Hidden for members without this permission (UX only — pages and actions re-check). */
+  permission?: Permission;
 };
 
 export type NavGroup = { label: string; items: NavItem[] };
 
 /** Modules that are implemented and routable. Update as phases ship. */
-export const AVAILABLE_PHASE = 1;
+export const AVAILABLE_PHASE = 2;
 
 export const NAV_GROUPS: NavGroup[] = [
   {
@@ -63,9 +66,9 @@ export const NAV_GROUPS: NavGroup[] = [
   {
     label: "Agency",
     items: [
-      { label: "Team", segment: "team", icon: Users, phase: 2 },
-      { label: "Branches", segment: "branches", icon: Building, phase: 2 },
-      { label: "Settings", segment: "settings", icon: Settings, phase: 2 },
+      { label: "Team", segment: "team", icon: Users, phase: 2, permission: "team:read" },
+      { label: "Branches", segment: "branches", icon: Building, phase: 2, permission: "branches:read" },
+      { label: "Settings", segment: "settings", icon: Settings, phase: 2, permission: "agency:settings" },
     ],
   },
 ];

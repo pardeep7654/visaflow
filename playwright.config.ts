@@ -3,6 +3,14 @@ import path from "node:path";
 import { defineConfig, devices } from "@playwright/test";
 
 const PORT = Number(process.env.E2E_PORT ?? 3100);
+/**
+ * Optional: use an installed browser ("chrome" | "msedge") instead of the
+ * bundled Chromium, e.g. when `playwright install` cannot download.
+ */
+function browserChannel() {
+  return process.env.E2E_BROWSER_CHANNEL ? { channel: process.env.E2E_BROWSER_CHANNEL } : {};
+}
+
 export const MAIL_OUTBOX_DIR = path.resolve(__dirname, "test-results", "mail-outbox");
 
 /**
@@ -22,19 +30,24 @@ export default defineConfig({
   },
   projects: [
     {
+      // Compiles every route once on the dev server before the real specs run.
+      name: "warmup",
+      testMatch: /warmup.setup.ts/,
+      retries: 2,
+      use: { ...devices["Desktop Chrome"], ...browserChannel() },
+    },
+    {
       name: "chromium",
-      use: {
-        ...devices["Desktop Chrome"],
-        // Optional: use an installed browser ("chrome" | "msedge") instead of the
-        // bundled Chromium, e.g. when `playwright install` cannot download.
-        ...(process.env.E2E_BROWSER_CHANNEL ? { channel: process.env.E2E_BROWSER_CHANNEL } : {}),
-      },
+      dependencies: ["warmup"],
+      use: { ...devices["Desktop Chrome"], ...browserChannel() },
     },
   ],
   webServer: {
     command: `npx next dev --port ${PORT}`,
     url: `http://localhost:${PORT}/api/health`,
-    reuseExistingServer: !process.env.CI,
+    // Always start a fresh server unless explicitly asked: a stale dev server
+    // (old code, interrupted runs) causes confusing failures.
+    reuseExistingServer: process.env.E2E_REUSE_SERVER === "1",
     timeout: 180_000,
     env: {
       DATABASE_URL: process.env.TEST_DATABASE_URL ?? "",

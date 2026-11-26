@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, inject, it, vi } from "vitest";
-import { extractToken, meta, resetDatabase, type SentEmail } from "./helpers";
+import { extractToken, meta, resetDatabase, sys, type SentEmail } from "./helpers";
 import type { EmailMessage } from "@/server/services/email/templates";
 
 const sent: SentEmail[] = [];
@@ -43,7 +43,7 @@ describe.skipIf(!inject("dbAvailable"))("auth service (integration)", () => {
     const stored = await prisma.verificationToken.findFirstOrThrow({ where: { userId: user.id } });
     expect(stored.tokenHash).not.toBe(token);
 
-    const audit = await prisma.auditLog.findFirst({ where: { action: "auth.registered", entityId: user.id } });
+    const audit = await sys((tx) => tx.auditLog.findFirst({ where: { action: "auth.registered", entityId: user.id } }));
     expect(audit).not.toBeNull();
   });
 

@@ -47,7 +47,7 @@ cp .env.example .env
 
 ```bash
 npm run db:deploy     # applies prisma/migrations
-npm run db:seed       # creates the STARTER / PROFESSIONAL / BUSINESS plans
+npm run db:seed       # creates/updates the STARTER / GROWTH / PRO plans (idempotent)
 ```
 
 Onboarding needs the plan catalogue. Without it, agency creation fails with a clear error.
@@ -69,6 +69,7 @@ npm run test:e2e      # first time: npx playwright install chromium
 
 - Integration tests run `prisma migrate deploy` against `TEST_DATABASE_URL` and truncate tables between tests. If the database is unreachable they are **reported as skipped**, not passed.
 - E2E tests start `next dev` on port 3100 against `TEST_DATABASE_URL`. Their global setup migrates and seeds that database automatically. Emails go to `test-results/mail-outbox/`.
+- A setup project first visits every route once, so the dev server compiles them before the real tests run (cold compiles can trigger reloads). Each run starts a fresh dev server; set `E2E_REUSE_SERVER=1` to reuse one.
 - If `npx playwright install chromium` can't download (slow or blocked network), use an installed browser instead: `E2E_BROWSER_CHANNEL=chrome npm run test:e2e` (or `msedge`).
 
 ## Deployment (Vercel + managed Postgres)
@@ -76,10 +77,29 @@ npm run test:e2e      # first time: npx playwright install chromium
 1. Provision PostgreSQL (Neon, Supabase, RDS…). Use a pooled connection string for the app.
 2. Set every variable above in Vercel (Production and Preview). Set `APP_URL` to the real domain.
 3. Build command: `prisma migrate deploy && next build` (or run migrations from CI before deploying).
-4. Run `npm run db:seed` once against production to create the plan catalogue. This is idempotent and does not overwrite edited plans.
+4. Run `npm run db:seed` against production to create or update the plan catalogue. It's idempotent. Prices and limits are set to `src/lib/billing/catalogue.ts`, overwriting manual edits; Razorpay plan ids are left untouched.
 5. Verify `GET /api/health` returns `{"status":"ok"}`.
 
 The Redis worker service (BullMQ) is introduced in Phase 6.
+
+## Production hardening: separate runtime database role (recommended)
+
+Today the app connects as `visaflow`, which **owns** the tables. RLS applies to it (the migrations use `FORCE ROW LEVEL SECURITY`) and it has no `SUPERUSER` or `BYPASSRLS`. But as owner it *could* disable RLS if an attacker ever achieved arbitrary SQL execution. Before production, give the app a non-owner role that can only read and write data. Run as a superuser:
+
+```sql
+CREATE ROLE visaflow_app LOGIN PASSWORD 'generate-a-strong-password'
+  NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE;
+GRANT CONNECT ON DATABASE visaflow TO visaflow_app;
+GRANT USAGE ON SCHEMA public TO visaflow_app;
+GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO visaflow_app;
+REVOKE ALL ON TABLE public."_prisma_migrations" FROM visaflow_app;
+GRANT EXECUTE ON FUNCTION public.app_rls_allows(uuid) TO visaflow_app;
+-- Tables created by future migrations (run by the owner) get the same grants:
+ALTER DEFAULT PRIVILEGES FOR ROLE visaflow IN SCHEMA public
+  GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO visaflow_app;
+```
+
+Then point the **app's** `DATABASE_URL` at `visaflow_app`, and run `prisma migrate deploy` with the owner's URL (CI/deploy step only). In production, also remove `CREATEDB` from the owner role; it's only needed for `prisma migrate dev`'s shadow database in development.
 
 ## Backup and recovery
 

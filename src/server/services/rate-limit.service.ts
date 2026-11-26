@@ -25,6 +25,8 @@ export const RATE_LIMITS = {
   emailPerIp: { limit: 10, windowSeconds: 60 * 60 },
   resetPasswordPerIp: { limit: 10, windowSeconds: 60 * 60 },
   createAgencyPerUser: { limit: 5, windowSeconds: 24 * 60 * 60 },
+  invitationsPerAgency: { limit: 50, windowSeconds: 24 * 60 * 60 },
+  acceptInvitationPerIp: { limit: 20, windowSeconds: 60 * 60 },
 } satisfies Record<string, RateLimitRule>;
 
 /**
