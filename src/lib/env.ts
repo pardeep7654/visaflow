@@ -8,6 +8,7 @@ const envSchema = z.object({
   APP_URL: z.url().default("http://localhost:3000"),
   RESEND_API_KEY: z.string().optional().default(""),
   EMAIL_FROM: z.string().default("VisaFlow <no-reply@example.com>"),
+  PII_ENCRYPTION_KEY: z.string().optional().default(""),
 });
 
 export type ServerEnv = z.infer<typeof envSchema>;
@@ -28,6 +29,9 @@ export function env(): ServerEnv {
   }
   if (parsed.data.NODE_ENV === "production" && !parsed.data.RESEND_API_KEY) {
     throw new Error("RESEND_API_KEY is required in production");
+  }
+  if (parsed.data.NODE_ENV === "production" && !/^v\d+:/.test(parsed.data.PII_ENCRYPTION_KEY)) {
+    throw new Error("PII_ENCRYPTION_KEY is required in production (format v<N>:<base64 32-byte key>)");
   }
   cached = parsed.data;
   return cached;

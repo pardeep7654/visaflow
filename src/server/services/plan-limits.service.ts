@@ -61,3 +61,27 @@ export async function assertBranchCapacity(tx: Tx, agencyId: string) {
     );
   }
 }
+
+/**
+ * Active-client limit (approved rule: only students with status ACTIVE count).
+ * Called when a lead is converted AND whenever a student becomes ACTIVE again.
+ * Locks the agency's subscription row (same lock as seat/branch checks), so
+ * concurrent conversions/activations cannot exceed the plan limit.
+ */
+export async function assertActiveClientCapacity(tx: Tx, agencyId: string) {
+  await tx.$queryRaw`SELECT id FROM "Subscription" WHERE "agencyId" = ${agencyId}::uuid FOR UPDATE`;
+  const sub = await tx.subscription.findUnique({
+    where: { agencyId },
+    select: { plan: { select: { name: true, maxActiveClients: true } } },
+  });
+  if (!sub) throw new AppError("This agency has no subscription. Please contact support.", "NO_SUBSCRIPTION");
+  const max = sub.plan.maxActiveClients;
+  if (max === null) return;
+  const active = await tx.student.count({ where: { agencyId, status: "ACTIVE" } });
+  if (active >= max) {
+    throw new AppError(
+      `Your ${sub.plan.name} plan allows ${max} active clients and all are in use. Mark finished students as Completed or Withdrawn, or upgrade to Growth for unlimited clients.`,
+      "ACTIVE_CLIENT_LIMIT",
+    );
+  }
+}

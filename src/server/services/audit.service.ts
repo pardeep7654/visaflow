@@ -34,7 +34,18 @@ export type AuditAction =
   | "member.reactivated"
   | "member.removed"
   | "roles.permissions_updated"
-  | "roles.permissions_reset";
+  | "roles.permissions_reset"
+  | "lead_source.created"
+  | "lead_source.updated"
+  | "lead.assigned"
+  | "lead.archived"
+  | "lead.restored"
+  | "lead.converted"
+  | "student.assigned"
+  | "student.status_changed"
+  | "student.passport_updated"
+  | "student.passport_revealed"
+  | "consent.withdrawn";
 
 export type AuditEntry = {
   action: AuditAction;

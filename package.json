@@ -26,6 +26,7 @@
     "@prisma/client": "^7.10.1",
     "class-variance-authority": "^0.7.1",
     "cn": "^0.5.2",
+    "libphonenumber-js": "1.13.17",
     "lucide-react": "^1.74.0",
     "next": "16.4.6",
     "next-auth": "5.0.0-beta.32",

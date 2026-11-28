@@ -115,3 +115,27 @@ export async function resetRateLimits() {
     await client.end();
   }
 }
+
+async function withTestDb<T>(fn: (c: pg.Client) => Promise<T>): Promise<T> {
+  const client = new pg.Client({ connectionString: process.env.TEST_DATABASE_URL });
+  await client.connect();
+  try {
+    await client.query("BEGIN");
+    await client.query("SELECT set_config('app.rls_mode', 'system', true)");
+    const result = await fn(client);
+    await client.query("COMMIT");
+    return result;
+  } finally {
+    await client.end();
+  }
+}
+
+/** Test-only: change a plan's active-client limit in the TEST database (null = unlimited). */
+export async function setPlanActiveClientLimit(plan: "STARTER" | "GROWTH" | "PRO", limit: number | null) {
+  await withTestDb((c) => c.query(`UPDATE "Plan" SET "maxActiveClients" = $1 WHERE code = $2::"PlanCode"`, [limit, plan]));
+}
+
+/** Test-only read: number of students created from a lead. */
+export async function countStudentsForLead(leadId: string): Promise<number> {
+  return withTestDb(async (c) => Number((await c.query(`SELECT count(*)::int AS n FROM "Student" WHERE "leadId" = $1::uuid`, [leadId])).rows[0].n));
+}

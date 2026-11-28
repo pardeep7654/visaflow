@@ -10,6 +10,9 @@ export const meta = { ipAddress: "203.0.113.10", userAgent: "vitest" };
 
 /** Wipes every application table (keeps the migrations table). */
 export async function resetDatabase() {
+  // Second, independent guard (runs in every test worker before any TRUNCATE).
+  const db = (await prisma.$queryRaw<{ db: string }[]>`SELECT current_database() AS db`)[0]?.db ?? "";
+  if (!/_test$/.test(db)) throw new Error(`Refusing to TRUNCATE non-test database "${db}".`);
   const rows = await prisma.$queryRaw<{ tablename: string }[]>`
     SELECT tablename FROM pg_tables WHERE schemaname = 'public' AND tablename <> '_prisma_migrations'
   `;
@@ -112,4 +115,29 @@ export async function addMember(
     tx.membership.create({ data: { agencyId, userId: user.id, role, branchId, status: "ACTIVE", joinedAt: new Date() } }),
   );
   return { user, membership, ctx: await tenantCtx(user.id, slug) };
+}
+
+// -----------------------------------------------------------------------------
+// Phase 3 helpers
+// -----------------------------------------------------------------------------
+
+type Ctx = Awaited<ReturnType<typeof tenantCtx>>;
+
+/** Creates a lead through the real service (acknowledging duplicates). */
+export async function makeLead(ctx: Ctx, overrides: Record<string, unknown> = {}) {
+  const { createLead } = await import("@/server/services/lead.service");
+  const { leadSchema } = await import("@/lib/validations/leads");
+  const result = await createLead(
+    ctx,
+    leadSchema.parse({ fullName: "Test Lead", phone: `98${String(Math.floor(Math.random() * 1e8)).padStart(8, "0")}`, acknowledgeDuplicates: true, ...overrides }),
+    meta,
+  );
+  if (result.status !== "created") throw new Error("expected lead to be created");
+  return result.leadId;
+}
+
+/** Moves a lead through the pipeline to INTERESTED (ready to convert). */
+export async function makeInterested(ctx: Ctx, leadId: string) {
+  const { changeLeadStatus } = await import("@/server/services/lead.service");
+  for (const toStatus of ["CONTACTED", "QUALIFIED", "INTERESTED"] as const) await changeLeadStatus(ctx, { leadId, toStatus, reason: null });
 }

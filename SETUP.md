@@ -41,6 +41,8 @@ cp .env.example .env
 | `APP_URL` | yes | Public base URL used in email links |
 | `RESEND_API_KEY` | production | Without it in development, emails are printed to the server console |
 | `EMAIL_FROM` | production | A sender on a domain verified in Resend |
+| `PII_ENCRYPTION_KEY` | yes (prod) | Encrypts passport numbers. See "PII encryption key" below |
+| `PII_ENCRYPTION_PREVIOUS_KEYS` | rotation only | Old keys, decrypt-only |
 | `SEED_DEMO` | no | `true` creates a demo agency (never in production) |
 
 ## 4. Migrate and seed
@@ -68,8 +70,9 @@ npm run test:e2e      # first time: npx playwright install chromium
 ```
 
 - Integration tests run `prisma migrate deploy` against `TEST_DATABASE_URL` and truncate tables between tests. If the database is unreachable they are **reported as skipped**, not passed.
-- E2E tests start `next dev` on port 3100 against `TEST_DATABASE_URL`. Their global setup migrates and seeds that database automatically. Emails go to `test-results/mail-outbox/`.
-- A setup project first visits every route once, so the dev server compiles them before the real tests run (cold compiles can trigger reloads). Each run starts a fresh dev server; set `E2E_REUSE_SERVER=1` to reuse one.
+- E2E tests run against a **production build**: Playwright runs `npm run build` and then `next start` on port 3100, against `TEST_DATABASE_URL` (a dev server's hot reload caused flaky reload loops under Playwright). The first run takes a few minutes while it builds. Each run starts fresh servers, so ports 3100 and 3199 must be free. Global setup migrates and seeds the test database automatically.
+- Email goes through the real Resend SDK, pointed (via `RESEND_BASE_URL`) at a local mock of the Resend API on port 3199 (`tests/e2e/mock-email-server.ts`). Messages and all Playwright output (traces, screenshots) go to `<OS temp>/visaflow-e2e/`. E2E exercises the same email code path as production.
+- Keep the computer awake during a run: if Windows enters sleep or Modern Standby, the browser and network are suspended and tests fail with timeouts or `ERR_NETWORK_IO_SUSPENDED`.
 - If `npx playwright install chromium` can't download (slow or blocked network), use an installed browser instead: `E2E_BROWSER_CHANNEL=chrome npm run test:e2e` (or `msedge`).
 
 ## Deployment (Vercel + managed Postgres)
@@ -81,6 +84,33 @@ npm run test:e2e      # first time: npx playwright install chromium
 5. Verify `GET /api/health` returns `{"status":"ok"}`.
 
 The Redis worker service (BullMQ) is introduced in Phase 6.
+
+## PII encryption key: setup & rotation
+
+Passport numbers are encrypted in the application (AES-256-GCM) before they reach the database. The key comes **only** from the environment.
+
+**Setup (every environment):**
+
+```bash
+node -e "console.log('v1:'+require('crypto').randomBytes(32).toString('base64'))"
+```
+
+Set the output as `PII_ENCRYPTION_KEY` (format `v<version>:<base64 32-byte key>`). In production the app refuses to start without it.
+- Store it in your secret manager (e.g. Vercel encrypted env vars), never in Git.
+- **Back it up separately from database backups.** Without the key, stored passport numbers can't be recovered, and a database backup alone can't expose them.
+- Use a **different key** per environment (dev / staging / production).
+
+**Rotation** (e.g. yearly, when a staff member with key access leaves, or if exposure is suspected):
+1. Generate a new key with a **higher version**, e.g. `v2:<base64>`.
+2. Set `PII_ENCRYPTION_KEY=v2:…` and move the old key to `PII_ENCRYPTION_PREVIOUS_KEYS=v1:…` (comma-separate several). Deploy. New writes use v2, and v1 values stay readable.
+3. Re-encrypt existing records with the script, which processes batches in transactions and never prints decrypted values:
+   ```bash
+   npx tsx scripts/rotate-pii-key.ts --dry-run   # how many records use an old key
+   npx tsx scripts/rotate-pii-key.ts             # re-encrypt to the current key
+   ```
+4. When the dry run reports 0, remove the old key from `PII_ENCRYPTION_PREVIOUS_KEYS` and deploy.
+
+If the script reports failures, those rows were left untouched (it reports ids only). Usually this means an old key is missing from `PII_ENCRYPTION_PREVIOUS_KEYS`.
 
 ## Production hardening: separate runtime database role (recommended)
 

@@ -125,7 +125,7 @@ Members holding `branches:all` (Owner, Admin, Accountant by default) work across
 
 ## 6. Authorization
 
-`src/lib/permissions.ts` defines 31 grouped `resource:action` permissions and default sets per role. Code checks **permissions, never roles** (`requirePermission(ctx, "team:manage")`).
+`src/lib/permissions.ts` defines 34 grouped `resource:action` permissions (31 in Phase 2, plus `leads:convert`, `students:read_all` and `students:pii` in Phase 3) and default sets per role. Code checks **permissions, never roles** (`requirePermission(ctx, "team:manage")`).
 
 - **Owner-only**: `billing:manage`, `roles:manage`. These can never be granted to another role.
 - **Per-agency customisation**: owners can change any non-owner role's permissions (`AgencyRolePolicy`). The change applies on the member's next request.
@@ -140,6 +140,52 @@ Members holding `branches:all` (Owner, Admin, Accountant by default) work across
 - Acceptance runs in system mode, authorised by the token. Existing accounts must be signed in with the invited email. New people create an account on the invite page, already verified because the single-use link proves they control the mailbox, and are signed in.
 - Seats = active members + open, unexpired invitations, against `plan.maxStaff + subscription.extraSeats`. They're checked under a `SELECT … FOR UPDATE` lock on the subscription row, so concurrent invites can't oversell. The check happens on invite, accept and reactivate.
 - Removing a member sets the status to `REMOVED` (row kept for history); the user account and their other agency memberships are untouched. Deactivation and removal take effect on the member's next request.
+
+## 6b. Leads & students (Phase 3)
+
+**Tables** (migrations `20261127000001_leads_students`, `20261127000002_leads_students_security`):
+
+| Table | Purpose |
+|---|---|
+| `LeadSource` | Per-agency lead source list; 10 defaults are created at onboarding and back-filled for existing agencies |
+| `Lead` | Enquiry. Phone stored as entered **plus E.164** (`phoneE164`), lower-cased email, branch (required), optional counsellor, status, priority, archive fields |
+| `LeadStatusChange` / `LeadAssignment` | Structured, auditable history of every status move and (re)assignment, with actor and time |
+| `FollowUp` | Call / meeting / email / WhatsApp, attached to **exactly one** lead or student (CHECK), with outcome and completion |
+| `Student` | Created only by conversion. One per lead (`@@unique([agencyId, leadId])`), agency-unique `STU-000123` reference |
+| `StudentPassport` | 1:1, separate table. Encrypted number + last 4 characters only |
+| `Education` / `TestScore` | Academic history and IELTS/PTE/TOEFL/Duolingo/CELPIP results; score ranges are validated per test |
+| `Note` | Internal notes on exactly one lead or student. Never edited or deleted; can be pinned |
+| `ActivityLog` | User-facing timeline. **Append-only**: a database trigger rejects `UPDATE`/`DELETE`. Separate from the admin/security `AuditLog` |
+| `ConsentRecord` | Type, source, granted/withdrawn timestamps and actors. Never deleted; copied to the student at conversion (`copiedFromId`) |
+
+All 12 tables have default-deny RLS + `FORCE`. Every reference uses a same-agency composite FK. An integration test asserts that **every** table with an `agencyId` column has `FORCE` RLS and a policy, so a future table can't be added unprotected.
+
+**Record-level access** (`leadScopeWhere` / `studentScopeWhere` in `src/lib/tenant-guards.ts`):
+1. Branch: without `branches:all`, only the member's own branch.
+2. Ownership: without `leads:read_all` / `students:read_all`, only records **assigned to the member**. Unassigned records therefore need `read_all` (approved rule).
+3. User filters are combined with the scope using `AND`, so a query-string filter (`?branchId=`, `?assignee=`) can only narrow access, never widen it. This is covered by tests.
+
+Records outside scope behave as "not found", and duplicate warnings for them reveal no details.
+
+**Assignment.** New leads are unassigned (automatic assignment is Phase 7). The exception: a creator who can only see their *own* leads (e.g. a counsellor) keeps the lead, otherwise they couldn't see what they created. Assignment needs `leads:assign`. The assignee must be an active member who can read leads and works in the record's branch (or agency-wide). Moving a lead to another branch needs `branches:all`; pending follow-ups move with it.
+
+**Pipeline.** Allowed moves live in `LEAD_TRANSITIONS` (`src/lib/leads/constants.ts`). `CONVERTED` is reachable only through conversion. `LOST` requires a reason (also a database CHECK). Status updates use optimistic concurrency (`updateMany … WHERE status = <expected>`).
+
+**Duplicate detection** is a warning with an intentional override, never a block. Matching uses E.164 phone (primary or alternate) or normalised email, across leads and students. National numbers are interpreted using the record's chosen phone country (`libphonenumber-js`); numbers with a `+code` are parsed as such. Invalid numbers get no E.164 value and never match. Matches outside the member's scope are shown only as "a record exists outside your access".
+
+**Conversion** (`conversion.service.ts`) is one transaction:
+1. Lock the agency's subscription row and check the **active-client limit**. Only students with status `ACTIVE` count; the limit is also checked whenever a student becomes `ACTIVE` again.
+2. `SELECT … FOR UPDATE` on the lead and re-check that it's convertible and not yet converted (the unique index is the final guard).
+3. Create the student (lead preserved), copy GRANTED consents, set the lead to `CONVERTED`, and write the status-history, activity and audit rows.
+
+Lock order is always subscription → lead, which avoids deadlocks. Tests: 5 concurrent conversions of one lead produce exactly 1 student; 8 concurrent conversions with 3 free slots produce exactly 3, with sequential reference numbers.
+
+**Passport privacy:**
+- AES-256-GCM application-level encryption (`src/lib/security/pii-crypto.ts`), with associated data `passport:<agencyId>:<studentId>`, so a ciphertext copied onto another record fails to decrypt.
+- Stored as `v<keyVersion>:<iv>:<tag>:<data>`; a database CHECK rejects anything else (e.g. a plaintext number).
+- Profiles show `••••` plus the last 4 only. The full number is returned only by an explicit reveal action that requires `students:pii` and writes `student.passport_revealed` to the audit log. The UI hides it again after 30 seconds.
+- Passport values never appear in activity or audit payloads, and `redactSensitive` also strips `passport*` keys from logs.
+- Key setup and rotation: SETUP.md and `scripts/rotate-pii-key.ts`.
 
 ## 7. Security controls (Phase 1)
 

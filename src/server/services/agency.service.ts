@@ -7,6 +7,7 @@ import type { TenantContext } from "@/server/services/tenant-resolver";
 import { RESERVED_SLUGS, type CreateAgencyData } from "@/lib/validations/agency";
 import { withSystem, withTenant } from "@/server/db/scoped";
 import { recordAudit } from "@/server/services/audit.service";
+import { createDefaultLeadSources } from "@/server/services/lead-source.service";
 import { RATE_LIMITS, enforceRateLimit } from "@/server/services/rate-limit.service";
 
 /** Agencies a user can open, for the workspace picker and agency switcher. */
@@ -88,6 +89,8 @@ export async function createAgency(userId: string, data: CreateAgencyData, meta:
         },
         select: { id: true },
       });
+
+      await createDefaultLeadSources(tx, agency.id);
 
       await tx.membership.create({
         data: {

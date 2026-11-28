@@ -2,7 +2,7 @@
 
 Multi-tenant SaaS CRM for immigration consultants and study-abroad agencies, starting with Punjab, Haryana and Chandigarh.
 
-> **Status: Phase 2 (agency & team management).** Authentication, onboarding, team, branches, permissions and agency settings are implemented. CRM modules (leads, students, applications, and so on) arrive in later phases; see [DEVELOPMENT_ROADMAP.md](DEVELOPMENT_ROADMAP.md).
+> **Status: Phase 3 (leads & students).** Authentication, team & branches, permissions, lead management with a pipeline, follow-ups, and student profiles are implemented. Visa applications and documents arrive in Phase 4; see [DEVELOPMENT_ROADMAP.md](DEVELOPMENT_ROADMAP.md).
 
 ## What works today
 
@@ -14,7 +14,11 @@ Multi-tenant SaaS CRM for immigration consultants and study-abroad agencies, sta
 | Team | Email invitations (single-use, expiring), accept with new or existing account, role & branch assignment, deactivate/reactivate, safe removal, seat limits, team dashboard |
 | Branches | Create/edit, head office, activate/deactivate, branch managers, plan branch limits, branch-level access scoping |
 | Settings | Agency profile & business details, logo upload, per-agency role permission management |
-| RBAC | 31 granular permissions, role hierarchy, owner-only billing/role management |
+| Leads | Create/edit/archive, search & filters, pagination, priorities, sources, E.164 duplicate warnings, Kanban pipeline (drag & drop + keyboard menu), assignment with history |
+| Follow-ups | Call/meeting/email/WhatsApp, outcomes, overdue tracking, list + month calendar |
+| Students | Atomic lead → student conversion, profiles, education, IELTS/PTE/TOEFL scores, encrypted passport (masked, audited reveal), active-client limits |
+| History | Notes, append-only activity timeline, status & assignment history, consent records with withdrawal |
+| RBAC | 34 granular permissions, record-level scope (branch + assigned), role hierarchy, owner-only billing/role management |
 | Pricing | Starter ₹1,499 · Growth ₹3,499 · Pro ₹6,999 per month (GST extra), extra users ₹399 — no payment gateway yet |
 | UI | Branded light/dark shell, responsive sidebar, agency switcher, user menu, dashboard showing only real data |
 

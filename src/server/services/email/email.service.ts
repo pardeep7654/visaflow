@@ -48,6 +48,8 @@ export async function sendEmail(to: string, message: EmailMessage): Promise<bool
       subject: message.subject,
       html: message.html,
       text: message.text,
+      // Template tag: enables per-template delivery analytics in Resend.
+      tags: [{ name: "template", value: message.template }],
     });
     if (error) {
       logger.error("email.send_failed", undefined, { template: message.template, reason: error.name });

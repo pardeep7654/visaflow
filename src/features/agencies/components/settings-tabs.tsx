@@ -9,6 +9,7 @@ export function SettingsTabs({ agencySlug }: { agencySlug: string }) {
   const tabs = [
     { href: `/${agencySlug}/settings`, label: "Agency profile" },
     { href: `/${agencySlug}/settings/permissions`, label: "Roles & permissions" },
+    { href: `/${agencySlug}/settings/lead-sources`, label: "Lead sources" },
   ];
   return (
     <nav aria-label="Settings sections" className="-mb-2 flex gap-1 overflow-x-auto border-b">

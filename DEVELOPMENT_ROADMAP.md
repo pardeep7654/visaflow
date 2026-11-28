@@ -30,7 +30,7 @@ Each phase ends with: migrations, typecheck, lint, unit + integration tests, and
 - Global search, notifications and quick-create in the top bar: arrive with the modules they serve (Phases 3–6)
 - Terms of Service and Privacy Policy pages: needed before public launch (legal content)
 
-## Phase 2: Agency & team management (implemented, awaiting approval)
+## Phase 2: Agency & team management (approved; committed 5650aab)
 
 **Done**
 - [x] Pricing aligned with the brochure: STARTER ₹1,499 / 2 users / 500 clients / 1 branch, GROWTH ₹3,499 / 6 users, PRO ₹6,999 / 15 users / multi-branch. Extra user ₹399, setup ₹4,999, yearly = 10× monthly, GST additional. Codes renamed in place (PROFESSIONAL→GROWTH, BUSINESS→PRO) with no data loss
@@ -52,11 +52,31 @@ Each phase ends with: migrations, typecheck, lint, unit + integration tests, and
 - Audit log viewer UI (`audit:read` permission exists)
 - Branch soft-delete UI (deactivate covers the need today)
 
-## Phase 3: Leads and students
+## Phase 3: Leads and students (implemented and verified, awaiting approval)
 
-Models: `Lead`, `LeadSource`, `LeadAssignment`, `Student`, `Education`, `TestScore`, `FollowUp`, `Note`, `ActivityLog`, `ConsentRecord`.
-Lead CRUD, filters, pagination, CSV import/export, duplicate detection (phone/email), assignment, Kanban pipeline, follow-up history, source analytics, student profiles, lead→student conversion.
-Top bar: global search, quick create.
+Models: `Lead`, `LeadSource`, `LeadAssignment`, `Student`, `Education`, `TestScore`, `FollowUp`, `Note`, `ActivityLog`, `ConsentRecord` (plus `LeadStatusChange`, `StudentPassport`).
+
+**Done**
+- [x] Lead CRUD with archive, search, filters and pagination; record scope (branch + assigned-to-me unless `leads:read_all`) is ANDed with every filter
+- [x] Duplicate detection on E.164-normalised phone and normalised email: a warning with an intentional "Save anyway"; matches outside the user's scope reveal no details
+- [x] Status workflow with allowed transitions, LOST reason, optimistic concurrency, status history
+- [x] Kanban pipeline (drag and drop plus a keyboard-accessible "Move to" menu)
+- [x] Assignment with history; new leads stay unassigned
+- [x] Follow-ups: schedule, complete with outcome, cancel; list and calendar views; next follow-up kept in sync
+- [x] Notes (pinnable) and consent records (with audited withdrawal); exactly-one-parent CHECK constraints
+- [x] Append-only `ActivityLog` timeline (DB trigger), separate from `AuditLog`
+- [x] Lead sources: 10 defaults per agency, manageable in Settings; per-source counts on the dashboard
+- [x] Atomic lead → student conversion (row locks, unique `(agencyId, leadId)`), consent copied, lead preserved
+- [x] Active-client plan limit (ACTIVE students only), enforced on conversion and on every change to ACTIVE
+- [x] Student profiles, education, test scores (per-test score ranges), student status and assignment
+- [x] Passport numbers encrypted with AES-256-GCM (versioned keys, AAD bound to agency and student), masked by default, revealed only with `students:pii` and audited; key-rotation script with dry run and failure handling
+- [x] FORCE RLS and policies on all 12 new tables; composite same-agency foreign keys; 34 permissions
+- [x] Verification: 213/213 Vitest (unit + integration, including RLS coverage of every `agencyId` table), 2/2 key-rotation tests on a dedicated disposable database, 19/19 Playwright E2E against a production build
+
+**Not built in Phase 3 (carried forward; to be scheduled)**
+- CSV import/export of leads (the `leads:import_export` permission already exists)
+- Top bar: global search and quick create
+- Source analytics beyond dashboard counts (conversion rates by source): candidate for Phase 5 reports
 
 ## Phase 4: Applications, universities and documents
 

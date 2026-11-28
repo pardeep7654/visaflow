@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { PermissionMatrix } from "@/features/agencies/components/permission-matrix";
-import { can, requireTenant } from "@/lib/tenant";
+import { can, requirePagePermission, requireTenant } from "@/lib/tenant";
 import { getRolePermissionMatrix } from "@/server/services/role-policy.service";
 
 export const metadata: Metadata = { title: "Roles & permissions" };
@@ -8,6 +8,7 @@ export const metadata: Metadata = { title: "Roles & permissions" };
 export default async function PermissionsPage({ params }: PageProps<"/[agencySlug]/settings/permissions">) {
   const { agencySlug } = await params;
   const ctx = await requireTenant(agencySlug);
+  requirePagePermission(ctx, "agency:settings");
   const matrix = await getRolePermissionMatrix(ctx);
 
   return (

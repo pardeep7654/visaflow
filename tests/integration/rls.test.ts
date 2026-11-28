@@ -78,21 +78,24 @@ describe.skipIf(!inject("dbAvailable"))("Row Level Security (integration)", () =
     expect(all).toBeGreaterThan(visible.length);
   });
 
-  it("enforces FORCE ROW LEVEL SECURITY on every tenant table", async () => {
-    const rows = await prisma.$queryRaw<{ relname: string }[]>`
-      SELECT relname FROM pg_class WHERE relkind = 'r' AND relrowsecurity AND relforcerowsecurity ORDER BY relname`;
-    expect(rows.map((r) => r.relname)).toEqual([
-      "Agency",
-      "AgencyLogo",
-      "AgencyRolePolicy",
-      "AuditLog",
-      "Branch",
-      "Invitation",
-      "Membership",
-      "Subscription",
-      "SubscriptionEvent",
-      "UsageRecord",
-    ]);
+  it("enforces FORCE ROW LEVEL SECURITY + a policy on EVERY tenant table (future-proof)", async () => {
+    // Every table with an agencyId column — plus Agency itself — must be protected.
+    const tenantTables = await prisma.$queryRaw<{ table_name: string }[]>`
+      SELECT table_name FROM information_schema.columns
+      WHERE table_schema = 'public' AND column_name = 'agencyId'
+      UNION SELECT 'Agency' ORDER BY 1`;
+    const forced = await prisma.$queryRaw<{ relname: string }[]>`
+      SELECT c.relname FROM pg_class c
+      JOIN pg_namespace n ON n.oid = c.relnamespace AND n.nspname = 'public'
+      WHERE c.relkind = 'r' AND c.relrowsecurity AND c.relforcerowsecurity
+        AND EXISTS (SELECT 1 FROM pg_policies p WHERE p.schemaname = 'public' AND p.tablename = c.relname)
+      ORDER BY 1`;
+    const expected = tenantTables.map((r) => r.table_name);
+    expect(forced.map((r) => r.relname)).toEqual(expected);
+    // Phase 2 + Phase 3 tables are all covered.
+    for (const t of ["Branch", "Membership", "Lead", "Student", "StudentPassport", "ActivityLog", "ConsentRecord"]) {
+      expect(expected).toContain(t);
+    }
   });
 
   it("settings do not leak between transactions (transaction-local)", async () => {

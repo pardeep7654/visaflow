@@ -1,11 +1,13 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { Building, CalendarClock, CircleCheck, CircleDashed, CreditCard, PartyPopper, Users } from "lucide-react";
+import { Building, CalendarClock, CircleCheck, CircleDashed, CreditCard, GraduationCap, PartyPopper, TrendingUp, UserRoundPlus, Users } from "lucide-react";
 import { StatCard } from "@/components/shared/stat-card";
 import { FormAlert } from "@/components/shared/form-alert";
 import { ROLE_LABELS } from "@/lib/permissions";
 import { can, requireTenant } from "@/lib/tenant";
 import { getAgencyOverview } from "@/server/services/agency.service";
+import { getLeadStats } from "@/server/services/lead.service";
+import { getActiveClientUsage } from "@/server/services/student.service";
 
 export const metadata: Metadata = { title: "Dashboard" };
 
@@ -37,6 +39,10 @@ export default async function DashboardPage({ params, searchParams }: PageProps<
   const { welcome, joined } = await searchParams;
   const tenant = await requireTenant(agencySlug);
   const { agency, activeMembers, branches, subscription } = await getAgencyOverview(tenant);
+  const [leadStats, clientUsage] = await Promise.all([
+    can(tenant, "leads:read") ? getLeadStats(tenant) : Promise.resolve(null),
+    can(tenant, "students:read") ? getActiveClientUsage(tenant) : Promise.resolve(null),
+  ]);
 
   const trialDays = subscription?.status === "TRIALING" ? daysUntil(subscription.trialEndsAt) : null;
   const showBilling = can(tenant, "billing:manage") || can(tenant, "agency:settings");
@@ -50,7 +56,16 @@ export default async function DashboardPage({ params, searchParams }: PageProps<
       done: activeMembers > 1,
       href: can(tenant, "team:manage") ? `/${tenant.agencySlug}/team` : undefined,
     },
-    { label: "Capture your first lead", done: false, phase: 3 },
+    {
+      label: "Capture your first lead",
+      done: (leadStats?.total ?? 0) > 0,
+      href: can(tenant, "leads:create") ? `/${tenant.agencySlug}/leads/new` : undefined,
+    },
+    {
+      label: "Convert a lead into a student",
+      done: (clientUsage?.active ?? 0) > 0,
+      href: can(tenant, "leads:read") ? `/${tenant.agencySlug}/leads?view=board` : undefined,
+    },
     { label: "Open your first visa application", done: false, phase: 4 },
   ];
 
@@ -123,13 +138,40 @@ export default async function DashboardPage({ params, searchParams }: PageProps<
         ) : null}
       </section>
 
+      {leadStats || clientUsage ? (
+        <section aria-label="Leads and students" className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+          {leadStats ? (
+            <>
+              <Link href={`/${tenant.agencySlug}/leads`} className="rounded-xl outline-none focus-visible:ring-2 focus-visible:ring-ring">
+                <StatCard label="Open leads" value={leadStats.total} icon={UserRoundPlus} sub={`${leadStats.newThisMonth} new this month`} className="h-full transition-colors hover:border-primary/40" />
+              </Link>
+              <Link href={`/${tenant.agencySlug}/follow-ups`} className="rounded-xl outline-none focus-visible:ring-2 focus-visible:ring-ring">
+                <StatCard label="Overdue follow-ups" value={leadStats.overdueFollowUps} icon={CalendarClock} sub={leadStats.overdueFollowUps ? "Needs attention" : "All on track"} className="h-full transition-colors hover:border-primary/40" />
+              </Link>
+              <StatCard label="Conversion rate" value={`${leadStats.conversionRate}%`} icon={TrendingUp} sub={leadStats.topSources[0] ? `Top source: ${leadStats.topSources[0].name}` : undefined} />
+            </>
+          ) : null}
+          {clientUsage ? (
+            <Link href={`/${tenant.agencySlug}/students`} className="rounded-xl outline-none focus-visible:ring-2 focus-visible:ring-ring">
+              <StatCard
+                label="Active students"
+                value={clientUsage.limit !== null ? `${clientUsage.active} / ${clientUsage.limit}` : clientUsage.active}
+                icon={GraduationCap}
+                sub={clientUsage.limit !== null ? `Active-client limit on ${clientUsage.planName}` : "Unlimited clients"}
+                className="h-full transition-colors hover:border-primary/40"
+              />
+            </Link>
+          ) : null}
+        </section>
+      ) : null}
+
       <section aria-labelledby="getting-started" className="rounded-xl border bg-card shadow-xs">
         <div className="border-b px-5 py-4">
           <h2 id="getting-started" className="font-semibold">
             Getting started
           </h2>
           <p className="text-sm text-muted-foreground">
-            Lead, student and application metrics appear here as those modules go live.
+            Application metrics appear here when visa files go live (Phase 4).
           </p>
         </div>
         <ol className="divide-y">
