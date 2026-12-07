@@ -1,8 +1,12 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { ArrowLeft, Mail, Phone } from "lucide-react";
-import { StudentStatusBadge } from "@/components/shared/badges";
+import { ArrowLeft, FolderKanban, Mail, Phone, Plus } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { ApplicationStatusBadge, StudentStatusBadge } from "@/components/shared/badges";
+import { DocumentList } from "@/features/documents/components/document-list";
+import { UploadDialog } from "@/features/documents/components/upload-dialog";
+import { toDocumentItem } from "@/features/documents/serialize";
 import { FormAlert } from "@/components/shared/form-alert";
 import { LinkTabs } from "@/components/shared/link-tabs";
 import { FollowUpList, ScheduleButton } from "@/features/follow-ups/components/follow-up-list";
@@ -20,10 +24,13 @@ import { listFollowUpsFor } from "@/server/services/follow-up.service";
 import { getMembershipNames } from "@/server/services/lead.service";
 import { getTimeline, listConsents, listNotes } from "@/server/services/note-consent.service";
 import { getStudentDetail } from "@/server/services/student.service";
+import { listStudentApplications } from "@/server/services/application.service";
+import { listStudentDocuments } from "@/server/services/document.service";
+import { VISA_TYPE_LABELS } from "@/lib/leads/constants";
 
 export const metadata: Metadata = { title: "Student" };
 
-const TABS = ["profile", "academics", "passport", "follow-ups", "notes", "timeline", "consent"] as const;
+const TABS = ["profile", "academics", "passport", "applications", "documents", "follow-ups", "notes", "timeline", "consent"] as const;
 const dateFmt = new Intl.DateTimeFormat("en-IN", { day: "numeric", month: "short", year: "numeric", timeZone: "Asia/Kolkata" });
 const day = (d: Date | null) => (d ? d.toISOString().slice(0, 10) : "");
 
@@ -41,6 +48,9 @@ export default async function StudentPage({ params, searchParams }: PageProps<"/
   const tab = (TABS as readonly string[]).includes(String(sp.tab)) ? (sp.tab as (typeof TABS)[number]) : "profile";
   const base = `/${ctx.agencySlug}/students/${student.id}`;
   const canUpdate = can(ctx, "students:update");
+  const canApps = can(ctx, "applications:read");
+  const canDocs = can(ctx, "documents:read");
+  const docPerms = { upload: can(ctx, "documents:upload"), verify: can(ctx, "documents:verify"), delete: can(ctx, "documents:delete"), pii: can(ctx, "students:pii") };
 
   return (
     <div className="grid gap-6">
@@ -102,6 +112,8 @@ export default async function StudentPage({ params, searchParams }: PageProps<"/
           { key: "profile", label: "Profile", href: base },
           { key: "academics", label: "Education & tests", href: `${base}?tab=academics`, count: student.education.length + student.testScores.length },
           { key: "passport", label: "Passport", href: `${base}?tab=passport` },
+          ...(canApps ? [{ key: "applications", label: "Applications", href: `${base}?tab=applications` }] : []),
+          ...(canDocs || docPerms.upload ? [{ key: "documents", label: "Documents", href: `${base}?tab=documents` }] : []),
           { key: "follow-ups", label: "Follow-ups", href: `${base}?tab=follow-ups` },
           { key: "notes", label: "Notes", href: `${base}?tab=notes` },
           { key: "timeline", label: "Timeline", href: `${base}?tab=timeline` },
@@ -198,6 +210,62 @@ export default async function StudentPage({ params, searchParams }: PageProps<"/
               : null
           }
         />
+      ) : null}
+
+      {tab === "applications" && canApps ? (
+        await (async () => {
+          const apps = await listStudentApplications(ctx, student.id);
+          return (
+            <div className="grid gap-3">
+              {can(ctx, "applications:manage") ? (
+                <div className="flex justify-end">
+                  <Button asChild size="sm">
+                    <Link href={`/${ctx.agencySlug}/applications/new?studentId=${student.id}`}>
+                      <Plus /> New application
+                    </Link>
+                  </Button>
+                </div>
+              ) : null}
+              {apps.length === 0 ? (
+                <p className="rounded-xl border border-dashed p-6 text-center text-sm text-muted-foreground">No applications yet. A student can have several — one per university, course or visa.</p>
+              ) : (
+                <ul className="divide-y rounded-xl border bg-card shadow-xs">
+                  {apps.map((a) => (
+                    <li key={a.id} className="flex flex-wrap items-center gap-3 px-4 py-3">
+                      <FolderKanban className="size-4 text-primary" aria-hidden="true" />
+                      <div className="min-w-0 flex-1">
+                        <Link href={`/${ctx.agencySlug}/applications/${a.id}`} className="font-medium hover:text-primary hover:underline">
+                          {a.referenceNo} · {VISA_TYPE_LABELS[a.visaType]} · {a.country}
+                        </Link>
+                        <p className="text-xs text-muted-foreground">
+                          {[a.university?.name, a.course?.name, a.intake ? `Intake ${a.intake}` : null].filter(Boolean).join(" · ") || "University not chosen yet"}
+                        </p>
+                      </div>
+                      <ApplicationStatusBadge status={a.status} />
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          );
+        })()
+      ) : null}
+
+      {tab === "documents" ? (
+        <div className="grid gap-3">
+          {docPerms.upload ? (
+            <div className="flex justify-end">
+              <UploadDialog agencySlug={ctx.agencySlug} studentId={student.id} canPii={docPerms.pii} />
+            </div>
+          ) : null}
+          <DocumentList
+            agencySlug={ctx.agencySlug}
+            now={new Date(requestNow()).toISOString()}
+            perms={docPerms}
+            documents={(await listStudentDocuments(ctx, student.id)).map(toDocumentItem)}
+            empty={docPerms.pii ? "No documents yet." : "No documents yet. (Passport scans are only visible with passport access.)"}
+          />
+        </div>
       ) : null}
 
       {tab === "follow-ups" ? (

@@ -16,6 +16,8 @@ export async function recordActivity(
     agencyId: string;
     leadId?: string | null;
     studentId?: string | null;
+    /** Application entries must also pass the application's studentId. */
+    applicationId?: string | null;
     type: ActivityType;
     actorUserId: string | null;
     data?: Record<string, unknown>;
@@ -26,6 +28,7 @@ export async function recordActivity(
       agencyId: entry.agencyId,
       leadId: entry.leadId ?? null,
       studentId: entry.studentId ?? null,
+      applicationId: entry.applicationId ?? null,
       type: entry.type,
       actorUserId: entry.actorUserId,
       data: (redactSensitive(entry.data ?? {}) ?? {}) as Prisma.InputJsonValue,
@@ -34,8 +37,9 @@ export async function recordActivity(
 }
 
 /** Timeline for a lead, or for a student including its original lead's history. */
-export async function listTimeline(tx: Tx, agencyId: string, target: { leadId?: string; studentId?: string; originLeadId?: string | null }) {
+export async function listTimeline(tx: Tx, agencyId: string, target: { leadId?: string; studentId?: string; originLeadId?: string | null; applicationId?: string }) {
   const or: Prisma.ActivityLogWhereInput[] = [];
+  if (target.applicationId) or.push({ applicationId: target.applicationId });
   if (target.leadId) or.push({ leadId: target.leadId });
   if (target.studentId) or.push({ studentId: target.studentId });
   if (target.originLeadId) or.push({ leadId: target.originLeadId });
@@ -43,7 +47,7 @@ export async function listTimeline(tx: Tx, agencyId: string, target: { leadId?: 
     where: { agencyId, OR: or },
     orderBy: { createdAt: "desc" },
     take: 200,
-    select: { id: true, type: true, data: true, createdAt: true, leadId: true, studentId: true, actor: { select: { name: true } } },
+    select: { id: true, type: true, data: true, createdAt: true, leadId: true, studentId: true, applicationId: true, actor: { select: { name: true } } },
   });
 }
 

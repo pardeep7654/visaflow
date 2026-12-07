@@ -9,6 +9,18 @@ const envSchema = z.object({
   RESEND_API_KEY: z.string().optional().default(""),
   EMAIL_FROM: z.string().default("VisaFlow <no-reply@example.com>"),
   PII_ENCRYPTION_KEY: z.string().optional().default(""),
+  // Document storage (Phase 4). "local" is for development and tests only.
+  STORAGE_DRIVER: z.enum(["local", "s3"]).default("local"),
+  /** Local driver: folder for files (default: <OS temp>/visaflow-storage). Keep it OUTSIDE the project. */
+  STORAGE_LOCAL_DIR: z.string().optional().default(""),
+  S3_BUCKET: z.string().optional().default(""),
+  /** AWS region, or "auto" for Cloudflare R2. */
+  S3_REGION: z.string().optional().default(""),
+  /** Custom endpoint for S3-compatible services (e.g. R2); empty for AWS. */
+  S3_ENDPOINT: z.string().optional().default(""),
+  S3_ACCESS_KEY_ID: z.string().optional().default(""),
+  S3_SECRET_ACCESS_KEY: z.string().optional().default(""),
+  S3_FORCE_PATH_STYLE: z.enum(["true", "false"]).optional().default("false"),
 });
 
 export type ServerEnv = z.infer<typeof envSchema>;
@@ -32,6 +44,13 @@ export function env(): ServerEnv {
   }
   if (parsed.data.NODE_ENV === "production" && !/^v\d+:/.test(parsed.data.PII_ENCRYPTION_KEY)) {
     throw new Error("PII_ENCRYPTION_KEY is required in production (format v<N>:<base64 32-byte key>)");
+  }
+  if (parsed.data.NODE_ENV === "production" && parsed.data.STORAGE_DRIVER !== "s3") {
+    throw new Error("STORAGE_DRIVER=s3 is required in production (the local driver is for development only)");
+  }
+  if (parsed.data.STORAGE_DRIVER === "s3") {
+    const missing = (["S3_BUCKET", "S3_REGION", "S3_ACCESS_KEY_ID", "S3_SECRET_ACCESS_KEY"] as const).filter((k) => !parsed.data[k]);
+    if (missing.length) throw new Error(`Missing storage settings: ${missing.join(", ")}`);
   }
   cached = parsed.data;
   return cached;

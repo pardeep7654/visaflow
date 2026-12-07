@@ -2,7 +2,7 @@
 
 Multi-tenant SaaS CRM for immigration consultants and study-abroad agencies, starting with Punjab, Haryana and Chandigarh.
 
-> **Status: Phase 3 (leads & students).** Authentication, team & branches, permissions, lead management with a pipeline, follow-ups, and student profiles are implemented. Visa applications and documents arrive in Phase 4; see [DEVELOPMENT_ROADMAP.md](DEVELOPMENT_ROADMAP.md).
+> **Status: Phase 4 (applications & documents).** Authentication, team & branches, permissions, leads, follow-ups, students, visa/admission applications with checklists, and private document storage are implemented. Tasks, finance and reports arrive in Phase 5; see [DEVELOPMENT_ROADMAP.md](DEVELOPMENT_ROADMAP.md).
 
 ## What works today
 
@@ -17,8 +17,10 @@ Multi-tenant SaaS CRM for immigration consultants and study-abroad agencies, sta
 | Leads | Create/edit/archive, search & filters, pagination, priorities, sources, E.164 duplicate warnings, Kanban pipeline (drag & drop + keyboard menu), assignment with history |
 | Follow-ups | Call/meeting/email/WhatsApp, outcomes, overdue tracking, list + month calendar |
 | Students | Atomic lead → student conversion, profiles, education, IELTS/PTE/TOEFL scores, encrypted passport (masked, audited reveal), active-client limits |
+| Applications | Several per student, university & course catalogue, workflow from Draft to decision (allowed moves, reasons, status history), checklist templates per country + visa type, waivers, submission gate, list + board views |
+| Documents | Private S3/R2 storage with direct signed uploads, real file-type checks, 10 MB limit, storage quota, versions, verify/reject, PDF & image preview via 60-second links, audited access, expiry tracking, passport scans restricted |
 | History | Notes, append-only activity timeline, status & assignment history, consent records with withdrawal |
-| RBAC | 34 granular permissions, record-level scope (branch + assigned), role hierarchy, owner-only billing/role management |
+| RBAC | 36 granular permissions, record-level scope (branch + assigned), role hierarchy, owner-only billing/role management |
 | Pricing | Starter ₹1,499 · Growth ₹3,499 · Pro ₹6,999 per month (GST extra), extra users ₹399 — no payment gateway yet |
 | UI | Branded light/dark shell, responsive sidebar, agency switcher, user menu, dashboard showing only real data |
 
@@ -48,6 +50,7 @@ Full instructions: [SETUP.md](SETUP.md). Design and security model: [ARCHITECTUR
 | `npm run lint` | ESLint |
 | `npm test` | Vitest (unit + integration; integration is skipped if `TEST_DATABASE_URL` is unreachable) |
 | `npm run test:e2e` | Playwright end-to-end tests (need a test database) |
+| `npm run storage:purge-abandoned` | Removes document uploads that were started but never completed (run daily) |
 | `npm run check` | typecheck + lint + test |
 | `npm run db:migrate` | Create/apply a migration in development |
 | `npm run db:deploy` | Apply migrations (CI/production) |

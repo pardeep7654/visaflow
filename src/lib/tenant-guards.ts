@@ -78,3 +78,50 @@ export function canSeeLead(ctx: TenantContext, lead: ScopedRecord): boolean {
 export function canSeeStudent(ctx: TenantContext, student: ScopedRecord): boolean {
   return inRecordScope(ctx, student, "students:read", "students:read_all");
 }
+
+// -----------------------------------------------------------------------------
+// Record-level scope for applications and documents (Phase 4)
+// -----------------------------------------------------------------------------
+// Both follow the STUDENT: branch scope always applies (through the student),
+// and without `students:read_all` a member sees the work of students assigned
+// to them — plus any application assigned to them directly (and its documents).
+
+/** Prisma `where` for applications the member may see. Requires `applications:read`. */
+export function applicationScopeWhere(ctx: TenantContext): Record<string, unknown> {
+  if (!ctx.permissions.has("applications:read")) throw new ForbiddenError();
+  const base = { agencyId: ctx.agencyId, deletedAt: null, student: branchScopeWhere(ctx) };
+  if (ctx.permissions.has("students:read_all")) return base;
+  return {
+    ...base,
+    OR: [{ student: { assignedMembershipId: ctx.membershipId } }, { assignedMembershipId: ctx.membershipId }],
+  };
+}
+
+/**
+ * Prisma `where` for documents the member may see. Requires `documents:read`.
+ * Passport documents additionally require `students:pii` (approved decision).
+ * Only documents whose first upload has completed are ever listed.
+ */
+export function documentScopeWhere(ctx: TenantContext): Record<string, unknown> {
+  if (!ctx.permissions.has("documents:read")) throw new ForbiddenError();
+  const base: Record<string, unknown> = {
+    agencyId: ctx.agencyId,
+    deletedAt: null,
+    currentVersion: { gt: 0 },
+    student: branchScopeWhere(ctx),
+    ...(ctx.permissions.has("students:pii") ? {} : { type: { not: "PASSPORT" } }),
+  };
+  if (ctx.permissions.has("students:read_all")) return base;
+  return {
+    ...base,
+    OR: [
+      { student: { assignedMembershipId: ctx.membershipId } },
+      { application: { assignedMembershipId: ctx.membershipId, deletedAt: null } },
+    ],
+  };
+}
+
+/** True when the member may see documents of this type (passport scans need `students:pii`). */
+export function canSeeDocumentType(ctx: TenantContext, type: string): boolean {
+  return type !== "PASSPORT" || ctx.permissions.has("students:pii");
+}

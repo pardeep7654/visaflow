@@ -125,7 +125,7 @@ Members holding `branches:all` (Owner, Admin, Accountant by default) work across
 
 ## 6. Authorization
 
-`src/lib/permissions.ts` defines 34 grouped `resource:action` permissions (31 in Phase 2, plus `leads:convert`, `students:read_all` and `students:pii` in Phase 3) and default sets per role. Code checks **permissions, never roles** (`requirePermission(ctx, "team:manage")`).
+`src/lib/permissions.ts` defines 36 grouped `resource:action` permissions (31 in Phase 2, plus `leads:convert`, `students:read_all` and `students:pii` in Phase 3, and `catalogue:manage` and `documents:delete` in Phase 4) and default sets per role. Code checks **permissions, never roles** (`requirePermission(ctx, "team:manage")`).
 
 - **Owner-only**: `billing:manage`, `roles:manage`. These can never be granted to another role.
 - **Per-agency customisation**: owners can change any non-owner role's permissions (`AgencyRolePolicy`). The change applies on the member's next request.
@@ -187,6 +187,38 @@ Lock order is always subscription → lead, which avoids deadlocks. Tests: 5 con
 - Passport values never appear in activity or audit payloads, and `redactSensitive` also strips `passport*` keys from logs.
 - Key setup and rotation: SETUP.md and `scripts/rotate-pii-key.ts`.
 
+## 6c. Applications, universities & documents (Phase 4)
+
+**Tables** (migrations `20261206000001_applications_documents`, `20261206000002_applications_documents_security`):
+
+| Table | Purpose |
+|---|---|
+| `University` / `Course` | Per-agency catalogue (`catalogue:manage`). A course belongs to one university; deactivated entries stay on existing applications |
+| `Application` | One per university/course/visa attempt; many per student. Agency-unique `APP-000123`, visa type, destination, optional university/course/intake/external number, counsellor, status, optimistic `version`, soft delete (drafts only) |
+| `ApplicationStageHistory` | Every status move with actor, time and reason. **Append-only** (trigger) |
+| `DocumentChecklist` / `DocumentChecklistItem` | Agency-defined templates, one per destination + visa type. Templates start empty (no invented requirements) |
+| `ApplicationChecklistItem` | The application's own copy, editable; links a document, or records a waiver (who, when, why) |
+| `Document` | A student's document (optionally for an application): type, title, review status, expiry date, current version, soft delete |
+| `DocumentVersion` | One uploaded file: opaque storage key, type, size, original name, uploader. Completed versions are **immutable** (trigger) |
+
+Plus `applicationId` on `Note` and `ActivityLog`. All 9 new tables have default-deny RLS + `FORCE`.
+
+**Integrity at the database level:**
+- `(agencyId, universityId, courseId) → Course(agencyId, universityId, id)`: a course can only be stored with its own university, plus a CHECK that a course needs a university.
+- Notes, timeline entries, documents and checklist items reference applications through `(agencyId, studentId, applicationId)`, so they can never point at another student's application. Checklist items reference documents the same way.
+- CHECKs: rejection needs a reason; reviewed documents need a reviewer; waivers are all-or-nothing; file size 1 B–10 MB; MIME type allow-list; closed applications have `closedAt`.
+
+**Access:** `applicationScopeWhere` / `documentScopeWhere` (`src/lib/tenant-guards.ts`). Both follow the **student**: branch scope always applies through the student; without `students:read_all` a member sees the work of students assigned to them plus any application assigned to them directly (and that application's documents). Passport scans additionally require `students:pii` — counsellors can upload them but not view them. Filters are ANDed with the scope.
+
+**Workflow** (`APPLICATION_TRANSITIONS` in `src/lib/applications/constants.ts`): Draft ⇄ Documents pending → Ready to submit → Submitted → (Offer received, study visas only) → Visa filed → Approved / Refused → Closed; Withdrawn from any open stage. Refused and Withdrawn need a reason. **Ready to submit** and **Submitted** require every required checklist item to be verified or waived (`checklistReadiness`). Waiving or removing a required item needs `documents:verify`. Status changes use optimistic concurrency on `version`; two simultaneous moves produce exactly one winner.
+
+**Storage** (`src/server/storage/`): a driver interface with an **S3 driver** (AWS SDK v3: S3, R2, MinIO) and a **local driver** for development (HMAC-signed, expiring URLs served by `/api/storage/local`; refused in production). Upload is three steps:
+1. `requestDocumentUpload` checks permission, scope, declared type/extension/size and the **storage quota** (locks the subscription row; pending uploads reserve space for an hour), creates a `PENDING` version and returns a 5-minute presigned PUT.
+2. The browser uploads directly to the bucket.
+3. `completeDocumentUpload` (uploader only) checks the stored size and **sniffs the real file type from its first 8 KB**; a mismatch deletes the object and the pending rows. Otherwise the version gets the next number, becomes current, and the document returns to "awaiting verification".
+
+Access goes through `getDocumentAccessUrl`: scope + passport check, then a **60-second** signed GET with `Content-Disposition` (Word files always download) — every access is audited (`document.accessed`). Keys look like `agencies/<id>/students/<id>/documents/<id>/<versionId>`, never containing names. File names are sanitised and never written to logs. Abandoned uploads: `npm run storage:purge-abandoned` (the only cross-tenant code path, `document-maintenance.service.ts`, allow-listed by the system-mode guardrail test).
+
 ## 7. Security controls (Phase 1)
 
 | Control | Implementation |
@@ -206,7 +238,7 @@ Lock order is always subscription → lead, which avoids deadlocks. Tests: 5 con
 | Secrets | Server-only modules (`server-only`), validated env, `.env*` git-ignored |
 | Audit | `AuditLog` for auth and agency events; written inside the business transaction where applicable |
 
-Planned for later phases: nonce-based CSP (Phase 8), encrypted integration credentials (Phase 6), signed-URL document access (Phase 4), webhook signature verification (Phases 6 and 8).
+Planned for later phases: nonce-based CSP (Phase 8), encrypted integration credentials (Phase 6), webhook signature verification (Phases 6 and 8).
 
 ## 8. Architecture decisions
 
@@ -219,4 +251,5 @@ Planned for later phases: nonce-based CSP (Phase 8), encrypted integration crede
 - **ADR-007: Default-deny RLS with explicit tenant/system transactions** rather than a Prisma extension that silently injects settings. It's explicit, testable and greppable, and the "system" call sites are few and reviewed.
 - **ADR-008: Agency logos stored in PostgreSQL** (`AgencyLogo`, ≤ 512 KB, type checked by magic bytes, never SVG) and served by an authenticated route with `nosniff`, a sandbox CSP and private caching. Object storage arrives with documents in Phase 4.
 - **ADR-009: Plan catalogue in code** (`src/lib/billing/catalogue.ts`), upserted by the seed, until the super-admin plan editor exists (Phase 8).
+- **ADR-011: Direct-to-bucket uploads with post-upload verification.** Files go from the browser to private storage via presigned URLs (no 1 MB Server Action limit, no app-server bandwidth, works on Vercel). Because a presigned PUT can't enforce content, the server verifies size and magic bytes before a version becomes visible. E2E runs the real S3 driver against a local S3-compatible mock.
 - **ADR-010: Validation schemas must be idempotent.** Forms parse on the client and the action parses the *output* again, so "" → null transforms must also accept null. A unit test asserts `parse(parse(x))` for every form schema.

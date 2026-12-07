@@ -78,10 +78,24 @@ Models: `Lead`, `LeadSource`, `LeadAssignment`, `Student`, `Education`, `TestSco
 - Top bar: global search and quick create
 - Source analytics beyond dashboard counts (conversion rates by source): candidate for Phase 5 reports
 
-## Phase 4: Applications, universities and documents
+## Phase 4: Applications, universities and documents (implemented, awaiting approval)
 
-Models: `Application`, `ApplicationStageHistory`, `University`, `Course`, `Document`, `DocumentVersion`, `DocumentChecklist`.
-Workflow state machine with allowed transitions, timeline, checklists, private S3 storage with short-lived signed URLs, previews, verification, versioning, expiry tracking.
+Models: `Application`, `ApplicationStageHistory`, `University`, `Course`, `Document`, `DocumentVersion`, `DocumentChecklist` (plus `DocumentChecklistItem`, `ApplicationChecklistItem`).
+
+**Done**
+- [x] Per-agency university and course catalogue (`catalogue:manage`), activate/deactivate
+- [x] Applications: several per student, APP numbers, study/visitor/work/PR/spouse/other, destination, university, course, intake, external number, counsellor
+- [x] Workflow with allowed transitions (offer stage for study visas only), reasons for Refused/Withdrawn, optimistic concurrency, append-only status history, timeline and notes
+- [x] Checklist templates per destination + visa type (start empty), copied into each application; add/remove items; waivers with reason; submission gate
+- [x] Documents: private S3-compatible storage, direct uploads via 5-minute signed URLs, real file-type checks, 10 MB limit, storage quota per plan, versions (immutable), verify/reject with reason, PDF/image preview via 60-second signed URLs, audited access, expiry dates, soft delete
+- [x] Passport scans restricted to `students:pii`
+- [x] Documents hub: verification queue, rejected, expiring (30/60/90 days), missing required items; dashboard KPIs
+- [x] RLS on all 9 new tables; same-agency and same-student composite FKs; 36 permissions
+
+**Deferred, by decision**
+- Expiry *reminders* to staff and clients: Phase 6 (notifications, jobs). Tracking and lists ship now
+- Scheduled purge of abandoned uploads: Phase 6 (script today)
+- Virus scanning of uploads: Phase 8 security audit
 
 ## Phase 5: Follow-ups, tasks, finance and reports
 

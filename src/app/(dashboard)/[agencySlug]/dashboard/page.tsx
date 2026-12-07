@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { Building, CalendarClock, CircleCheck, CircleDashed, CreditCard, GraduationCap, PartyPopper, TrendingUp, UserRoundPlus, Users } from "lucide-react";
+import { BadgeCheck, Building, CalendarClock, CircleCheck, CircleDashed, CreditCard, FileClock, FolderKanban, GraduationCap, PartyPopper, Send, TrendingUp, UserRoundPlus, Users } from "lucide-react";
 import { StatCard } from "@/components/shared/stat-card";
 import { FormAlert } from "@/components/shared/form-alert";
 import { ROLE_LABELS } from "@/lib/permissions";
@@ -8,6 +8,10 @@ import { can, requireTenant } from "@/lib/tenant";
 import { getAgencyOverview } from "@/server/services/agency.service";
 import { getLeadStats } from "@/server/services/lead.service";
 import { getActiveClientUsage } from "@/server/services/student.service";
+import { getApplicationStats } from "@/server/services/application.service";
+import { getDocumentStats } from "@/server/services/document.service";
+import { OPEN_APPLICATION_STATUSES } from "@/lib/applications/constants";
+import { requestNow } from "@/lib/time";
 
 export const metadata: Metadata = { title: "Dashboard" };
 
@@ -43,6 +47,9 @@ export default async function DashboardPage({ params, searchParams }: PageProps<
     can(tenant, "leads:read") ? getLeadStats(tenant) : Promise.resolve(null),
     can(tenant, "students:read") ? getActiveClientUsage(tenant) : Promise.resolve(null),
   ]);
+  const appStats = can(tenant, "applications:read") ? await getApplicationStats(tenant) : null;
+  const docStats = await getDocumentStats(tenant, new Date(requestNow()));
+  const totalApplications = appStats ? Object.values(appStats).reduce((a, b) => a + b, 0) : 0;
 
   const trialDays = subscription?.status === "TRIALING" ? daysUntil(subscription.trialEndsAt) : null;
   const showBilling = can(tenant, "billing:manage") || can(tenant, "agency:settings");
@@ -66,7 +73,11 @@ export default async function DashboardPage({ params, searchParams }: PageProps<
       done: (clientUsage?.active ?? 0) > 0,
       href: can(tenant, "leads:read") ? `/${tenant.agencySlug}/leads?view=board` : undefined,
     },
-    { label: "Open your first visa application", done: false, phase: 4 },
+    {
+      label: "Open your first visa application",
+      done: totalApplications > 0,
+      href: can(tenant, "students:read") ? `/${tenant.agencySlug}/students` : undefined,
+    },
   ];
 
   return (
@@ -165,14 +176,45 @@ export default async function DashboardPage({ params, searchParams }: PageProps<
         </section>
       ) : null}
 
+      {appStats || docStats ? (
+        <section aria-label="Applications and documents" className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+          {appStats ? (
+            <>
+              <Link href={`/${tenant.agencySlug}/applications`} className="rounded-xl outline-none focus-visible:ring-2 focus-visible:ring-ring">
+                <StatCard
+                  label="Open applications"
+                  value={OPEN_APPLICATION_STATUSES.reduce((sum, st) => sum + appStats[st], 0)}
+                  icon={FolderKanban}
+                  sub={`${appStats.DOCUMENTS_PENDING} waiting for documents`}
+                  className="h-full transition-colors hover:border-primary/40"
+                />
+              </Link>
+              <Link href={`/${tenant.agencySlug}/applications?view=board`} className="rounded-xl outline-none focus-visible:ring-2 focus-visible:ring-ring">
+                <StatCard label="Submitted / visa filed" value={appStats.SUBMITTED + appStats.OFFER_RECEIVED + appStats.VISA_FILED} icon={Send} sub={`${appStats.OFFER_RECEIVED} with offers`} className="h-full transition-colors hover:border-primary/40" />
+              </Link>
+              <StatCard label="Visas approved" value={appStats.APPROVED} icon={BadgeCheck} sub={`${appStats.REFUSED} refused`} />
+            </>
+          ) : null}
+          {docStats ? (
+            <Link href={`/${tenant.agencySlug}/documents`} className="rounded-xl outline-none focus-visible:ring-2 focus-visible:ring-ring">
+              <StatCard
+                label="Documents to verify"
+                value={docStats.awaitingReview}
+                icon={FileClock}
+                sub={docStats.expiringSoon ? `${docStats.expiringSoon} expiring within 30 days` : "None expiring soon"}
+                className="h-full transition-colors hover:border-primary/40"
+              />
+            </Link>
+          ) : null}
+        </section>
+      ) : null}
+
       <section aria-labelledby="getting-started" className="rounded-xl border bg-card shadow-xs">
         <div className="border-b px-5 py-4">
           <h2 id="getting-started" className="font-semibold">
             Getting started
           </h2>
-          <p className="text-sm text-muted-foreground">
-            Application metrics appear here when visa files go live (Phase 4).
-          </p>
+          <p className="text-sm text-muted-foreground">The core client journey, from first enquiry to visa application.</p>
         </div>
         <ol className="divide-y">
           {checklist.map((item) => (

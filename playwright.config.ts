@@ -5,6 +5,7 @@ import { defineConfig, devices } from "@playwright/test";
 
 const PORT = Number(process.env.E2E_PORT ?? 3100);
 const MAIL_PORT = Number(process.env.E2E_MAIL_PORT ?? 3199);
+const S3_PORT = Number(process.env.E2E_S3_PORT ?? 3198);
 
 /**
  * Optional: use an installed browser ("chrome" | "msedge") instead of the
@@ -27,6 +28,10 @@ export const MAIL_OUTBOX_DIR = path.join(E2E_OUTPUT_DIR, "mail-outbox");
  * Email goes through the real Resend SDK, pointed at a local mock of the
  * Resend API (RESEND_BASE_URL — an official SDK setting) that writes each
  * message to MAIL_OUTBOX_DIR. E2E exercises the same email code path as production.
+ *
+ * Documents use the real S3 driver (STORAGE_DRIVER=s3) against a local
+ * S3-compatible mock (tests/support/mock-s3.ts): presigned direct uploads from
+ * the browser, signed downloads and expiry — the production storage path.
  */
 export default defineConfig({
   testDir: "tests/e2e",
@@ -50,6 +55,13 @@ export default defineConfig({
       env: { E2E_MAIL_PORT: String(MAIL_PORT) },
     },
     {
+      command: "npx tsx tests/e2e/mock-s3-server.ts",
+      url: `http://localhost:${S3_PORT}/health`,
+      reuseExistingServer: false,
+      timeout: 60_000,
+      env: { E2E_S3_PORT: String(S3_PORT) },
+    },
+    {
       command: `npm run build && npx next start --port ${PORT}`,
       url: `http://localhost:${PORT}/api/health`,
       // Always a fresh server: never test against a stale one.
@@ -63,6 +75,13 @@ export default defineConfig({
         RESEND_API_KEY: "re_e2e_mock_key",
         RESEND_BASE_URL: `http://localhost:${MAIL_PORT}`,
         EMAIL_FROM: "VisaFlow E2E <no-reply@e2e.test>",
+        STORAGE_DRIVER: "s3",
+        S3_BUCKET: "visaflow-e2e",
+        S3_REGION: "us-east-1",
+        S3_ENDPOINT: `http://127.0.0.1:${S3_PORT}`,
+        S3_ACCESS_KEY_ID: "e2e-access-key",
+        S3_SECRET_ACCESS_KEY: "e2e-secret-key",
+        S3_FORCE_PATH_STYLE: "true",
       },
     },
   ],

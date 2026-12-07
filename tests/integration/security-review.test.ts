@@ -176,6 +176,8 @@ describe("guardrail: RLS system mode is confined to reviewed files", () => {
       "src/server/services/agency.service.ts",
       "src/server/services/audit.service.ts",
       "src/server/services/auth.service.ts",
+      // Phase 4: purge of abandoned uploads across agencies (scripts only).
+      "src/server/services/document-maintenance.service.ts",
       "src/server/services/invitation.service.ts",
       "src/server/services/tenant-resolver.ts",
     ]);

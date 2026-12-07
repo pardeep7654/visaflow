@@ -1,7 +1,8 @@
 import { Badge } from "@/components/ui/badge";
 import { LEAD_PRIORITY_LABELS, LEAD_STATUS_LABELS, STUDENT_STATUS_LABELS } from "@/lib/leads/constants";
 import { cn } from "@/lib/utils";
-import type { LeadPriority, LeadStatus, StudentStatus } from "@/generated/prisma/enums";
+import { APPLICATION_STATUS_LABELS, DOCUMENT_STATUS_LABELS } from "@/lib/applications/constants";
+import type { ApplicationStatus, DocumentStatus, LeadPriority, LeadStatus, StudentStatus } from "@/generated/prisma/enums";
 
 const STATUS_STYLES: Record<LeadStatus, string> = {
   NEW: "bg-primary/10 text-primary",
@@ -42,4 +43,35 @@ const STUDENT_STYLES: Record<StudentStatus, string> = {
 
 export function StudentStatusBadge({ status }: { status: StudentStatus }) {
   return <Badge className={cn("border-transparent font-medium", STUDENT_STYLES[status])}>{STUDENT_STATUS_LABELS[status]}</Badge>;
+}
+
+const APPLICATION_STYLES: Record<ApplicationStatus, string> = {
+  DRAFT: "bg-muted text-muted-foreground",
+  DOCUMENTS_PENDING: "bg-amber-500/15 text-amber-800 dark:text-amber-300",
+  READY_TO_SUBMIT: "bg-sky-500/12 text-sky-700 dark:text-sky-300",
+  SUBMITTED: "bg-primary/10 text-primary",
+  OFFER_RECEIVED: "bg-violet-500/12 text-violet-700 dark:text-violet-300",
+  VISA_FILED: "bg-indigo-500/12 text-indigo-700 dark:text-indigo-300",
+  APPROVED: "bg-success/15 text-success",
+  REFUSED: "bg-destructive/12 text-destructive",
+  WITHDRAWN: "bg-muted text-muted-foreground",
+  CLOSED: "bg-muted text-muted-foreground",
+};
+
+export function ApplicationStatusBadge({ status, className }: { status: ApplicationStatus; className?: string }) {
+  return <Badge className={cn("border-transparent font-medium", APPLICATION_STYLES[status], className)}>{APPLICATION_STATUS_LABELS[status]}</Badge>;
+}
+
+const DOCUMENT_STYLES: Record<DocumentStatus | "MISSING" | "WAIVED", string> = {
+  UPLOADED: "bg-amber-500/15 text-amber-800 dark:text-amber-300",
+  VERIFIED: "bg-success/15 text-success",
+  REJECTED: "bg-destructive/12 text-destructive",
+  MISSING: "bg-muted text-muted-foreground",
+  WAIVED: "bg-sky-500/12 text-sky-700 dark:text-sky-300",
+};
+
+const DOCUMENT_STATE_LABELS: Record<DocumentStatus | "MISSING" | "WAIVED", string> = { ...DOCUMENT_STATUS_LABELS, MISSING: "Missing", WAIVED: "Waived" };
+
+export function DocumentStatusBadge({ status }: { status: DocumentStatus | "MISSING" | "WAIVED" }) {
+  return <Badge className={cn("border-transparent font-medium", DOCUMENT_STYLES[status])}>{DOCUMENT_STATE_LABELS[status]}</Badge>;
 }

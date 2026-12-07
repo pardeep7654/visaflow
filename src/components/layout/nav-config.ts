@@ -31,7 +31,7 @@ export type NavItem = {
 export type NavGroup = { label: string; items: NavItem[] };
 
 /** Modules that are implemented and routable. Update as phases ship. */
-export const AVAILABLE_PHASE = 3;
+export const AVAILABLE_PHASE = 4;
 
 export const NAV_GROUPS: NavGroup[] = [
   {
@@ -43,8 +43,8 @@ export const NAV_GROUPS: NavGroup[] = [
     items: [
       { label: "Leads", segment: "leads", icon: UserRoundPlus, phase: 3, permission: "leads:read" },
       { label: "Students", segment: "students", icon: GraduationCap, phase: 3, permission: "students:read" },
-      { label: "Applications", segment: "applications", icon: FolderKanban, phase: 4 },
-      { label: "Documents", segment: "documents", icon: FileStack, phase: 4 },
+      { label: "Applications", segment: "applications", icon: FolderKanban, phase: 4, permission: "applications:read" },
+      { label: "Documents", segment: "documents", icon: FileStack, phase: 4, permission: "documents:read" },
     ],
   },
   {

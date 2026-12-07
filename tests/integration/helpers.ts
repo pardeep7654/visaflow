@@ -141,3 +141,63 @@ export async function makeInterested(ctx: Ctx, leadId: string) {
   const { changeLeadStatus } = await import("@/server/services/lead.service");
   for (const toStatus of ["CONTACTED", "QUALIFIED", "INTERESTED"] as const) await changeLeadStatus(ctx, { leadId, toStatus, reason: null });
 }
+
+// -----------------------------------------------------------------------------
+// Phase 4 helpers
+// -----------------------------------------------------------------------------
+
+/** Creates a student through the real lead → conversion flow. */
+export async function makeStudent(ctx: Ctx, leadOverrides: Record<string, unknown> = {}, assignedMembershipId: string | null = null) {
+  const { convertLead } = await import("@/server/services/conversion.service");
+  const leadId = await makeLead(ctx, leadOverrides);
+  await makeInterested(ctx, leadId);
+  const { studentId } = await convertLead(ctx, { leadId, assignedMembershipId }, meta);
+  return studentId;
+}
+
+export const FILES = {
+  pdf: () => Buffer.from("%PDF-1.4\n1 0 obj << /Type /Catalog >> endobj\ntrailer << /Root 1 0 R >>\n%%EOF\n"),
+  png: () => Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52]),
+  html: () => Buffer.from("<!doctype html><script>alert(1)</script>"),
+};
+
+/** Sends bytes to a signed upload URL exactly as a browser would (local storage route). */
+export async function putToSignedUrl(upload: { url: string; headers: Record<string, string> }, body: Buffer) {
+  const route = await import("@/app/api/storage/local/route");
+  const req = new Request(new URL(upload.url, "http://localhost:3000"), { method: "PUT", headers: upload.headers, body: new Uint8Array(body) });
+  return route.PUT(req);
+}
+
+/** Fetches a signed download URL through the local storage route. */
+export async function getFromSignedUrl(url: string) {
+  const route = await import("@/app/api/storage/local/route");
+  return route.GET(new Request(new URL(url, "http://localhost:3000")));
+}
+
+/** Request → upload → complete, through the real services. */
+export async function uploadDocument(
+  ctx: Ctx,
+  input: { studentId: string; type?: string; applicationId?: string | null; documentId?: string | null; checklistItemId?: string | null; expiryDate?: string | null; fileName?: string; contentType?: string; body?: Buffer },
+) {
+  const docs = await import("@/server/services/document.service");
+  const { documentUploadRequestSchema } = await import("@/lib/validations/applications");
+  const body = input.body ?? FILES.pdf();
+  const req = await docs.requestDocumentUpload(
+    ctx,
+    documentUploadRequestSchema.parse({
+      studentId: input.studentId,
+      documentId: input.documentId ?? null,
+      type: input.documentId ? null : (input.type ?? "ACADEMIC"),
+      title: null,
+      applicationId: input.applicationId ?? null,
+      expiryDate: input.expiryDate ?? null,
+      fileName: input.fileName ?? "certificate.pdf",
+      contentType: input.contentType ?? "application/pdf",
+      sizeBytes: body.length,
+    }),
+  );
+  const put = await putToSignedUrl(req.upload, body);
+  if (put.status !== 200) throw Object.assign(new Error(`upload failed: ${put.status}`), { code: `HTTP_${put.status}` });
+  const done = await docs.completeDocumentUpload(ctx, { versionId: req.versionId, checklistItemId: input.checklistItemId ?? null }, meta);
+  return { ...done, versionId: req.versionId };
+}

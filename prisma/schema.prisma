@@ -120,26 +120,34 @@ model User {
   updatedAt        DateTime     @updatedAt
   deletedAt        DateTime?
 
-  memberships         Membership[]        @relation("MembershipUser")
-  invitedMemberships  Membership[]        @relation("MembershipInvitedBy")
+  memberships         Membership[]               @relation("MembershipUser")
+  invitedMemberships  Membership[]               @relation("MembershipInvitedBy")
   sessions            Session[]
   verificationTokens  VerificationToken[]
-  createdAgencies     Agency[]            @relation("AgencyCreatedBy")
+  createdAgencies     Agency[]                   @relation("AgencyCreatedBy")
   auditLogs           AuditLog[]
-  invitationsSent     Invitation[]        @relation("InvitationInvitedBy")
-  leadsCreated        Lead[]              @relation("LeadCreatedBy")
-  leadsArchived       Lead[]              @relation("LeadArchivedBy")
-  leadStatusChanges   LeadStatusChange[]  @relation("LeadStatusChangedBy")
-  leadAssignmentsMade LeadAssignment[]    @relation("LeadAssignedBy")
-  followUpsCompleted  FollowUp[]          @relation("FollowUpCompletedBy")
-  followUpsCreated    FollowUp[]          @relation("FollowUpCreatedBy")
-  studentsConverted   Student[]           @relation("StudentConvertedBy")
-  passportsUpdated    StudentPassport[]   @relation("PassportUpdatedBy")
-  notesAuthored       Note[]              @relation("NoteAuthor")
-  activities          ActivityLog[]       @relation("ActivityActor")
-  consentsRecorded    ConsentRecord[]     @relation("ConsentRecordedBy")
-  consentsWithdrawn   ConsentRecord[]     @relation("ConsentWithdrawnBy")
-  invitationsAccepted Invitation[]        @relation("InvitationAcceptedBy")
+  invitationsSent     Invitation[]               @relation("InvitationInvitedBy")
+  leadsCreated        Lead[]                     @relation("LeadCreatedBy")
+  leadsArchived       Lead[]                     @relation("LeadArchivedBy")
+  leadStatusChanges   LeadStatusChange[]         @relation("LeadStatusChangedBy")
+  leadAssignmentsMade LeadAssignment[]           @relation("LeadAssignedBy")
+  followUpsCompleted  FollowUp[]                 @relation("FollowUpCompletedBy")
+  followUpsCreated    FollowUp[]                 @relation("FollowUpCreatedBy")
+  studentsConverted   Student[]                  @relation("StudentConvertedBy")
+  passportsUpdated    StudentPassport[]          @relation("PassportUpdatedBy")
+  notesAuthored       Note[]                     @relation("NoteAuthor")
+  activities          ActivityLog[]              @relation("ActivityActor")
+  consentsRecorded    ConsentRecord[]            @relation("ConsentRecordedBy")
+  consentsWithdrawn   ConsentRecord[]            @relation("ConsentWithdrawnBy")
+  invitationsAccepted Invitation[]               @relation("InvitationAcceptedBy")
+  applicationsCreated Application[]              @relation("ApplicationCreatedBy")
+  applicationsDeleted Application[]              @relation("ApplicationDeletedBy")
+  applicationStages   ApplicationStageHistory[]  @relation("ApplicationStageChangedBy")
+  checklistWaivers    ApplicationChecklistItem[] @relation("ChecklistItemWaivedBy")
+  documentsUploaded   Document[]                 @relation("DocumentUploadedBy")
+  documentsReviewed   Document[]                 @relation("DocumentReviewedBy")
+  documentsDeleted    Document[]                 @relation("DocumentDeletedBy")
+  documentVersions    DocumentVersion[]          @relation("DocumentVersionUploadedBy")
 
   @@index([status])
 }
@@ -213,7 +221,7 @@ model Agency {
   updatedAt             DateTime     @updatedAt
   deletedAt             DateTime?
 
-  createdBy         User?               @relation("AgencyCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  createdBy         User?                      @relation("AgencyCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
   memberships       Membership[]
   branches          Branch[]
   subscription      Subscription?
@@ -235,6 +243,15 @@ model Agency {
   notes             Note[]
   activities        ActivityLog[]
   consents          ConsentRecord[]
+  universities      University[]
+  courses           Course[]
+  applications      Application[]
+  applicationStages ApplicationStageHistory[]
+  checklists        DocumentChecklist[]
+  checklistItems    DocumentChecklistItem[]
+  appChecklistItems ApplicationChecklistItem[]
+  documents         Document[]
+  documentVersions  DocumentVersion[]
 
   @@index([status])
 }
@@ -321,6 +338,7 @@ model Membership {
   assignedFollowUps   FollowUp[]       @relation("FollowUpAssignee")
   assignedStudents    Student[]        @relation("StudentAssignee")
   convertedStudents   Student[]        @relation("StudentConvertedFor")
+  assignedApps        Application[]    @relation("ApplicationAssignee")
 
   @@unique([agencyId, userId])
   @@unique([agencyId, id])
@@ -634,6 +652,18 @@ enum ActivityType {
   PASSPORT_UPDATED
   EDUCATION_UPDATED
   TEST_SCORE_UPDATED
+  APPLICATION_CREATED
+  APPLICATION_UPDATED
+  APPLICATION_STATUS_CHANGED
+  APPLICATION_ASSIGNED
+  APPLICATION_DELETED
+  CHECKLIST_ITEM_WAIVED
+  CHECKLIST_ITEM_RESTORED
+  DOCUMENT_UPLOADED
+  DOCUMENT_VERIFIED
+  DOCUMENT_REJECTED
+  DOCUMENT_DELETED
+  DOCUMENT_UPDATED
 }
 
 model LeadSource {
@@ -839,6 +869,8 @@ model Student {
   notes        Note[]
   activities   ActivityLog[]
   consents     ConsentRecord[]
+  applications Application[]
+  documents    Document[]
 
   @@unique([agencyId, id])
   /// One student per lead (prevents double conversion at the database level).
@@ -922,46 +954,55 @@ model TestScore {
 }
 
 model Note {
-  id           String   @id @default(uuid(7)) @db.Uuid
-  agencyId     String   @db.Uuid
+  id            String   @id @default(uuid(7)) @db.Uuid
+  agencyId      String   @db.Uuid
   /// Exactly one of leadId / studentId (CHECK constraint).
-  leadId       String?  @db.Uuid
-  studentId    String?  @db.Uuid
-  body         String
-  pinned       Boolean  @default(false)
-  authorUserId String   @db.Uuid
-  createdAt    DateTime @default(now())
-  updatedAt    DateTime @updatedAt
+  leadId        String?  @db.Uuid
+  studentId     String?  @db.Uuid
+  /// Application note: also carries studentId; the composite FK guarantees the
+  /// application belongs to that same student.
+  applicationId String?  @db.Uuid
+  body          String
+  pinned        Boolean  @default(false)
+  authorUserId  String   @db.Uuid
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
 
-  agency  Agency   @relation(fields: [agencyId], references: [id], onDelete: Restrict)
-  lead    Lead?    @relation(fields: [agencyId, leadId], references: [agencyId, id], onDelete: Restrict)
-  student Student? @relation(fields: [agencyId, studentId], references: [agencyId, id], onDelete: Restrict)
-  author  User     @relation("NoteAuthor", fields: [authorUserId], references: [id], onDelete: Restrict)
+  agency      Agency       @relation(fields: [agencyId], references: [id], onDelete: Restrict)
+  lead        Lead?        @relation(fields: [agencyId, leadId], references: [agencyId, id], onDelete: Restrict)
+  student     Student?     @relation(fields: [agencyId, studentId], references: [agencyId, id], onDelete: Restrict)
+  author      User         @relation("NoteAuthor", fields: [authorUserId], references: [id], onDelete: Restrict)
+  application Application? @relation("ApplicationNotes", fields: [agencyId, studentId, applicationId], references: [agencyId, studentId, id], onDelete: Restrict)
 
   @@index([agencyId, leadId, createdAt])
   @@index([agencyId, studentId, createdAt])
+  @@index([agencyId, applicationId, createdAt])
 }
 
 /// User-facing timeline (append-only; enforced by a database trigger).
 /// Separate from AuditLog, which is the administrative/security trail.
 /// Never put passport numbers or other sensitive PII in data.
 model ActivityLog {
-  id          String       @id @default(uuid(7)) @db.Uuid
-  agencyId    String       @db.Uuid
-  leadId      String?      @db.Uuid
-  studentId   String?      @db.Uuid
-  type        ActivityType
-  actorUserId String?      @db.Uuid
-  data        Json         @default("{}")
-  createdAt   DateTime     @default(now())
+  id            String       @id @default(uuid(7)) @db.Uuid
+  agencyId      String       @db.Uuid
+  leadId        String?      @db.Uuid
+  studentId     String?      @db.Uuid
+  /// Application entries also carry studentId (same-student composite FK).
+  applicationId String?      @db.Uuid
+  type          ActivityType
+  actorUserId   String?      @db.Uuid
+  data          Json         @default("{}")
+  createdAt     DateTime     @default(now())
 
-  agency  Agency   @relation(fields: [agencyId], references: [id], onDelete: Restrict)
-  lead    Lead?    @relation(fields: [agencyId, leadId], references: [agencyId, id], onDelete: Restrict)
-  student Student? @relation(fields: [agencyId, studentId], references: [agencyId, id], onDelete: Restrict)
-  actor   User?    @relation("ActivityActor", fields: [actorUserId], references: [id], onDelete: Restrict)
+  agency      Agency       @relation(fields: [agencyId], references: [id], onDelete: Restrict)
+  lead        Lead?        @relation(fields: [agencyId, leadId], references: [agencyId, id], onDelete: Restrict)
+  student     Student?     @relation(fields: [agencyId, studentId], references: [agencyId, id], onDelete: Restrict)
+  actor       User?        @relation("ActivityActor", fields: [actorUserId], references: [id], onDelete: Restrict)
+  application Application? @relation("ApplicationActivities", fields: [agencyId, studentId, applicationId], references: [agencyId, studentId, id], onDelete: Restrict)
 
   @@index([agencyId, leadId, createdAt])
   @@index([agencyId, studentId, createdAt])
+  @@index([agencyId, applicationId, createdAt])
 }
 
 model ConsentRecord {
@@ -994,4 +1035,297 @@ model ConsentRecord {
   @@unique([agencyId, id])
   @@index([agencyId, leadId])
   @@index([agencyId, studentId])
+}
+
+// =============================================================================
+// Phase 4 — applications, universities & documents
+// =============================================================================
+
+enum ApplicationStatus {
+  DRAFT
+  DOCUMENTS_PENDING
+  READY_TO_SUBMIT
+  SUBMITTED
+  OFFER_RECEIVED
+  VISA_FILED
+  APPROVED
+  REFUSED
+  WITHDRAWN
+  CLOSED
+}
+
+enum DocumentType {
+  PASSPORT
+  ACADEMIC
+  ENGLISH_TEST
+  BANK_STATEMENT
+  SOP
+  OFFER_LETTER
+  VISA
+  OTHER
+}
+
+/// Review state of a document's CURRENT version (a new version resets it).
+enum DocumentStatus {
+  UPLOADED
+  VERIFIED
+  REJECTED
+}
+
+enum UploadState {
+  PENDING
+  AVAILABLE
+}
+
+/// Per-agency university catalogue.
+model University {
+  id        String   @id @default(uuid(7)) @db.Uuid
+  agencyId  String   @db.Uuid
+  name      String
+  /// Destination country (DESTINATION_COUNTRIES).
+  country   String
+  city      String?
+  website   String?
+  notes     String?
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  agency       Agency        @relation(fields: [agencyId], references: [id], onDelete: Restrict)
+  courses      Course[]
+  applications Application[]
+
+  @@unique([agencyId, id])
+  @@unique([agencyId, country, name])
+  @@index([agencyId, isActive])
+}
+
+model Course {
+  id             String          @id @default(uuid(7)) @db.Uuid
+  agencyId       String          @db.Uuid
+  universityId   String          @db.Uuid
+  name           String
+  level          EducationLevel?
+  durationMonths Int?
+  tuitionFee     Decimal?        @db.Decimal(12, 2)
+  currency       String?
+  /// Intake months, 1–12.
+  intakeMonths   Int[]
+  isActive       Boolean         @default(true)
+  createdAt      DateTime        @default(now())
+  updatedAt      DateTime        @updatedAt
+
+  agency       Agency        @relation(fields: [agencyId], references: [id], onDelete: Restrict)
+  university   University    @relation(fields: [agencyId, universityId], references: [agencyId, id], onDelete: Restrict)
+  applications Application[]
+
+  @@unique([agencyId, id])
+  /// Target of Application's (agencyId, universityId, courseId) FK: a course
+  /// can only be chosen together with ITS university.
+  @@unique([agencyId, universityId, id])
+  @@unique([agencyId, universityId, name])
+  @@index([agencyId, universityId, isActive])
+}
+
+/// A visa / admission application for a student. Visibility follows the
+/// student (branch + assignment), plus the application's own assignee.
+model Application {
+  id                   String            @id @default(uuid(7)) @db.Uuid
+  agencyId             String            @db.Uuid
+  studentId            String            @db.Uuid
+  /// Agency-unique reference, e.g. APP-000123.
+  referenceNo          String
+  visaType             VisaType
+  country              String
+  universityId         String?           @db.Uuid
+  courseId             String?           @db.Uuid
+  /// YYYY-MM
+  intake               String?
+  /// External number (university / embassy / portal reference).
+  externalRef          String?
+  assignedMembershipId String?           @db.Uuid
+  status               ApplicationStatus @default(DRAFT)
+  /// Optimistic concurrency for status changes.
+  version              Int               @default(0)
+  statusChangedAt      DateTime          @default(now())
+  submittedAt          DateTime?
+  decidedAt            DateTime?
+  closedAt             DateTime?
+  createdByUserId      String            @db.Uuid
+  createdAt            DateTime          @default(now())
+  updatedAt            DateTime          @updatedAt
+  deletedAt            DateTime?
+  deletedByUserId      String?           @db.Uuid
+
+  agency     Agency      @relation(fields: [agencyId], references: [id], onDelete: Restrict)
+  student    Student     @relation(fields: [agencyId, studentId], references: [agencyId, id], onDelete: Restrict)
+  university University? @relation(fields: [agencyId, universityId], references: [agencyId, id], onDelete: Restrict)
+  course     Course?     @relation(fields: [agencyId, universityId, courseId], references: [agencyId, universityId, id], onDelete: Restrict)
+  assignee   Membership? @relation("ApplicationAssignee", fields: [agencyId, assignedMembershipId], references: [agencyId, id], onDelete: Restrict)
+  createdBy  User        @relation("ApplicationCreatedBy", fields: [createdByUserId], references: [id], onDelete: Restrict)
+  deletedBy  User?       @relation("ApplicationDeletedBy", fields: [deletedByUserId], references: [id], onDelete: Restrict)
+
+  stages         ApplicationStageHistory[]
+  checklistItems ApplicationChecklistItem[]
+  documents      Document[]
+  notes          Note[]                     @relation("ApplicationNotes")
+  activities     ActivityLog[]              @relation("ApplicationActivities")
+
+  @@unique([agencyId, id])
+  /// Target of same-student composite FKs (notes, activity, documents, checklist).
+  @@unique([agencyId, studentId, id])
+  @@unique([agencyId, referenceNo])
+  @@index([agencyId, status])
+  @@index([agencyId, studentId])
+  @@index([agencyId, assignedMembershipId])
+  @@index([agencyId, country])
+}
+
+/// Status history (append-only; database trigger).
+model ApplicationStageHistory {
+  id              String             @id @default(uuid(7)) @db.Uuid
+  agencyId        String             @db.Uuid
+  applicationId   String             @db.Uuid
+  fromStatus      ApplicationStatus?
+  toStatus        ApplicationStatus
+  reason          String?
+  changedByUserId String             @db.Uuid
+  createdAt       DateTime           @default(now())
+
+  agency      Agency      @relation(fields: [agencyId], references: [id], onDelete: Restrict)
+  application Application @relation(fields: [agencyId, applicationId], references: [agencyId, id], onDelete: Restrict)
+  changedBy   User        @relation("ApplicationStageChangedBy", fields: [changedByUserId], references: [id], onDelete: Restrict)
+
+  @@index([agencyId, applicationId, createdAt])
+}
+
+/// Checklist template for a destination country + visa type (agency-defined).
+model DocumentChecklist {
+  id        String   @id @default(uuid(7)) @db.Uuid
+  agencyId  String   @db.Uuid
+  name      String
+  country   String
+  visaType  VisaType
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  agency Agency                  @relation(fields: [agencyId], references: [id], onDelete: Restrict)
+  items  DocumentChecklistItem[]
+
+  @@unique([agencyId, id])
+  /// One template per destination + visa type.
+  @@unique([agencyId, country, visaType])
+}
+
+model DocumentChecklistItem {
+  id           String       @id @default(uuid(7)) @db.Uuid
+  agencyId     String       @db.Uuid
+  checklistId  String       @db.Uuid
+  label        String
+  documentType DocumentType
+  required     Boolean      @default(true)
+  sortOrder    Int          @default(0)
+  createdAt    DateTime     @default(now())
+  updatedAt    DateTime     @updatedAt
+
+  agency    Agency            @relation(fields: [agencyId], references: [id], onDelete: Restrict)
+  checklist DocumentChecklist @relation(fields: [agencyId, checklistId], references: [agencyId, id], onDelete: Cascade)
+
+  @@unique([agencyId, id])
+  @@unique([agencyId, checklistId, label])
+}
+
+/// An application's own checklist (copied from a template, then editable).
+/// studentId is denormalised so composite FKs guarantee the linked document
+/// and the application belong to the same student.
+model ApplicationChecklistItem {
+  id             String       @id @default(uuid(7)) @db.Uuid
+  agencyId       String       @db.Uuid
+  applicationId  String       @db.Uuid
+  studentId      String       @db.Uuid
+  label          String
+  documentType   DocumentType
+  required       Boolean      @default(true)
+  sortOrder      Int          @default(0)
+  documentId     String?      @db.Uuid
+  waivedAt       DateTime?
+  waivedByUserId String?      @db.Uuid
+  waiverReason   String?
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+
+  agency      Agency      @relation(fields: [agencyId], references: [id], onDelete: Restrict)
+  application Application @relation(fields: [agencyId, studentId, applicationId], references: [agencyId, studentId, id], onDelete: Restrict)
+  document    Document?   @relation(fields: [agencyId, studentId, documentId], references: [agencyId, studentId, id], onDelete: Restrict)
+  waivedBy    User?       @relation("ChecklistItemWaivedBy", fields: [waivedByUserId], references: [id], onDelete: Restrict)
+
+  @@unique([agencyId, id])
+  @@unique([agencyId, applicationId, label])
+  @@index([agencyId, documentId])
+}
+
+/// A student's document. Files live in private object storage (DocumentVersion);
+/// only short-lived signed URLs are ever issued. currentVersion = 0 means the
+/// first upload has not completed yet (hidden from lists).
+model Document {
+  id               String         @id @default(uuid(7)) @db.Uuid
+  agencyId         String         @db.Uuid
+  studentId        String         @db.Uuid
+  applicationId    String?        @db.Uuid
+  type             DocumentType
+  title            String
+  status           DocumentStatus @default(UPLOADED)
+  currentVersion   Int            @default(0)
+  expiryDate       DateTime?      @db.Date
+  reviewedAt       DateTime?
+  reviewedByUserId String?        @db.Uuid
+  rejectionReason  String?
+  uploadedByUserId String         @db.Uuid
+  createdAt        DateTime       @default(now())
+  updatedAt        DateTime       @updatedAt
+  deletedAt        DateTime?
+  deletedByUserId  String?        @db.Uuid
+
+  agency      Agency       @relation(fields: [agencyId], references: [id], onDelete: Restrict)
+  student     Student      @relation(fields: [agencyId, studentId], references: [agencyId, id], onDelete: Restrict)
+  application Application? @relation(fields: [agencyId, studentId, applicationId], references: [agencyId, studentId, id], onDelete: Restrict)
+  uploadedBy  User         @relation("DocumentUploadedBy", fields: [uploadedByUserId], references: [id], onDelete: Restrict)
+  reviewedBy  User?        @relation("DocumentReviewedBy", fields: [reviewedByUserId], references: [id], onDelete: Restrict)
+  deletedBy   User?        @relation("DocumentDeletedBy", fields: [deletedByUserId], references: [id], onDelete: Restrict)
+
+  versions       DocumentVersion[]
+  checklistItems ApplicationChecklistItem[]
+
+  @@unique([agencyId, id])
+  @@unique([agencyId, studentId, id])
+  @@index([agencyId, studentId])
+  @@index([agencyId, applicationId])
+  @@index([agencyId, status])
+  @@index([agencyId, expiryDate])
+}
+
+/// One uploaded file. versionNumber is assigned when the upload COMPLETES
+/// (pending uploads have none). Storage keys never contain file names.
+model DocumentVersion {
+  id               String      @id @default(uuid(7)) @db.Uuid
+  agencyId         String      @db.Uuid
+  documentId       String      @db.Uuid
+  versionNumber    Int?
+  storageKey       String      @unique
+  mimeType         String
+  sizeBytes        Int
+  originalFileName String
+  state            UploadState @default(PENDING)
+  uploadedByUserId String      @db.Uuid
+  createdAt        DateTime    @default(now())
+  completedAt      DateTime?
+
+  agency     Agency   @relation(fields: [agencyId], references: [id], onDelete: Restrict)
+  document   Document @relation(fields: [agencyId, documentId], references: [agencyId, id], onDelete: Restrict)
+  uploadedBy User     @relation("DocumentVersionUploadedBy", fields: [uploadedByUserId], references: [id], onDelete: Restrict)
+
+  @@unique([agencyId, id])
+  @@unique([agencyId, documentId, versionNumber])
+  @@index([agencyId, state, createdAt])
 }

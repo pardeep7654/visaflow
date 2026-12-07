@@ -5,6 +5,11 @@ import {
   CalendarPlus,
   CalendarX,
   CircleDot,
+  FileCheck2,
+  FileUp,
+  FileX2,
+  FolderKanban,
+  ListChecks,
   FilePen,
   GraduationCap,
   NotebookPen,
@@ -21,6 +26,7 @@ import {
   STUDENT_STATUS_LABELS,
   TEST_TYPE_LABELS,
 } from "@/lib/leads/constants";
+import { APPLICATION_STATUS_LABELS, DOCUMENT_TYPE_LABELS } from "@/lib/applications/constants";
 import type { TimelineEntry } from "@/server/services/activity.service";
 import type { ActivityType } from "@/generated/prisma/enums";
 
@@ -28,6 +34,11 @@ const fmt = new Intl.DateTimeFormat("en-IN", { day: "numeric", month: "short", y
 
 type D = Record<string, unknown>;
 const s = (v: unknown) => (typeof v === "string" ? v : "");
+
+const docLabel = (data: D) => {
+  const label = DOCUMENT_TYPE_LABELS[s(data.type) as keyof typeof DOCUMENT_TYPE_LABELS];
+  return label ? `a document (${label.toLowerCase()})` : "a document";
+};
 
 function describe(type: ActivityType, data: D, names: Map<string, string>): string {
   const who = (id: unknown) => (typeof id === "string" ? (names.get(id) ?? "a team member") : "nobody");
@@ -70,6 +81,30 @@ function describe(type: ActivityType, data: D, names: Map<string, string>): stri
       return `${s(data.action) || "updated"} an education record`;
     case "TEST_SCORE_UPDATED":
       return `${s(data.action) || "updated"} a test score${data.testType ? ` (${TEST_TYPE_LABELS[s(data.testType) as keyof typeof TEST_TYPE_LABELS]})` : ""}`;
+    case "APPLICATION_CREATED":
+      return `created application ${s(data.referenceNo)}${data.country ? ` (${s(data.country)})` : ""}`;
+    case "APPLICATION_UPDATED":
+      return `updated the application's ${Array.isArray(data.fields) ? data.fields.join(", ") : "details"}`;
+    case "APPLICATION_STATUS_CHANGED":
+      return `moved the application from ${APPLICATION_STATUS_LABELS[s(data.from) as keyof typeof APPLICATION_STATUS_LABELS] ?? s(data.from)} to ${APPLICATION_STATUS_LABELS[s(data.to) as keyof typeof APPLICATION_STATUS_LABELS] ?? s(data.to)}${data.reason ? ` — “${s(data.reason)}”` : ""}`;
+    case "APPLICATION_ASSIGNED":
+      return data.toMembershipId ? `assigned the application to ${who(data.toMembershipId)}` : "unassigned the application";
+    case "APPLICATION_DELETED":
+      return `deleted draft application ${s(data.referenceNo)}`;
+    case "CHECKLIST_ITEM_WAIVED":
+      return `waived checklist item “${s(data.item)}” — ${s(data.reason)}`;
+    case "CHECKLIST_ITEM_RESTORED":
+      return `removed the waiver on “${s(data.item)}”`;
+    case "DOCUMENT_UPLOADED":
+      return `uploaded ${docLabel(data)}${Number(data.version) > 1 ? ` (version ${String(data.version)})` : ""}`;
+    case "DOCUMENT_VERIFIED":
+      return `verified ${docLabel(data)}`;
+    case "DOCUMENT_REJECTED":
+      return `rejected ${docLabel(data)}${data.reason ? ` — “${s(data.reason)}”` : ""}`;
+    case "DOCUMENT_UPDATED":
+      return `updated ${docLabel(data)} (${Array.isArray(data.fields) ? data.fields.join(", ") : "details"})`;
+    case "DOCUMENT_DELETED":
+      return `deleted ${docLabel(data)}`;
     default:
       return "made a change";
   }
@@ -89,6 +124,16 @@ const ICON: Partial<Record<ActivityType, typeof Plus>> = {
   NOTE_ADDED: NotebookPen,
   CONSENT_GRANTED: ShieldCheck,
   CONSENT_WITHDRAWN: ShieldOff,
+  APPLICATION_CREATED: FolderKanban,
+  APPLICATION_UPDATED: FilePen,
+  APPLICATION_STATUS_CHANGED: ArrowRightLeft,
+  APPLICATION_ASSIGNED: UserCog,
+  CHECKLIST_ITEM_WAIVED: ListChecks,
+  CHECKLIST_ITEM_RESTORED: ListChecks,
+  DOCUMENT_UPLOADED: FileUp,
+  DOCUMENT_VERIFIED: FileCheck2,
+  DOCUMENT_REJECTED: FileX2,
+  DOCUMENT_DELETED: FileX2,
 };
 
 /** Read-only activity timeline (actor + timestamp for every event). */

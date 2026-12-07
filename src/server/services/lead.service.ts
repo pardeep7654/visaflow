@@ -1,7 +1,7 @@
 import "server-only";
 import { AppError, ForbiddenError } from "@/lib/errors";
 import { LEAD_STATUS_LABELS, LEAD_STATUSES, PAGE_SIZE, canTransition } from "@/lib/leads/constants";
-import { resolvePermissions } from "@/lib/permissions";
+import { resolvePermissions, type Permission } from "@/lib/permissions";
 import { normalizeEmail, normalizePhone } from "@/lib/phone";
 import type { RequestMeta } from "@/lib/security/request-meta";
 import { can, canSeeLead, canSeeStudent, inBranchScope, leadScopeWhere, requirePermission } from "@/lib/tenant-guards";
@@ -36,6 +36,11 @@ async function rolePolicies(tx: Tx, agencyId: string) {
 
 /** Members who may be assigned leads of `branchId`: active, can read leads, and work in that branch (or agency-wide). */
 export async function listAssignableMembers(tx: Tx, agencyId: string, branchId: string) {
+  return listBranchMembersWith(tx, agencyId, branchId, "leads:read");
+}
+
+/** Active members holding `permission` who work in `branchId` (or agency-wide). */
+export async function listBranchMembersWith(tx: Tx, agencyId: string, branchId: string, permission: Permission) {
   const perms = await rolePolicies(tx, agencyId);
   const members = await tx.membership.findMany({
     where: { agencyId, status: "ACTIVE" },
@@ -45,7 +50,7 @@ export async function listAssignableMembers(tx: Tx, agencyId: string, branchId: 
   return members
     .filter((m) => {
       const p = perms(m.role);
-      return p.has("leads:read") && (m.branchId === branchId || p.has("branches:all"));
+      return p.has(permission) && (m.branchId === branchId || p.has("branches:all"));
     })
     .map((m) => ({ id: m.id, name: m.user.name, role: m.role }));
 }

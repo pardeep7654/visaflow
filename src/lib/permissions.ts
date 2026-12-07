@@ -56,6 +56,7 @@ export const PERMISSION_GROUPS = [
       { key: "students:delete", label: "Delete student profiles" },
       { key: "applications:read", label: "View applications" },
       { key: "applications:manage", label: "Create & progress applications" },
+      { key: "catalogue:manage", label: "Manage universities, courses & document checklists" },
     ],
   },
   {
@@ -65,6 +66,7 @@ export const PERMISSION_GROUPS = [
       { key: "documents:read", label: "View documents" },
       { key: "documents:upload", label: "Upload documents" },
       { key: "documents:verify", label: "Verify documents" },
+      { key: "documents:delete", label: "Delete documents" },
     ],
   },
   {
@@ -154,9 +156,11 @@ export const DEFAULT_ROLE_PERMISSIONS: Record<MembershipRole, readonly Permissio
     "students:update",
     "applications:read",
     "applications:manage",
+    "catalogue:manage",
     "documents:read",
     "documents:upload",
     "documents:verify",
+    "documents:delete",
     "tasks:manage",
     "whatsapp:use",
     "ai:use",

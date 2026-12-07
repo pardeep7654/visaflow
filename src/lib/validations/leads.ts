@@ -20,9 +20,9 @@ import { normalizePhone } from "@/lib/phone";
  * Action, which parses them again. See ARCHITECTURE.md ADR-010.
  */
 
-const uuid = z.uuid("Invalid identifier");
+export const uuid = z.uuid("Invalid identifier");
 
-const text = (max: number, msg?: string) =>
+export const text = (max: number, msg?: string) =>
   z
     .string()
     .trim()
@@ -30,13 +30,13 @@ const text = (max: number, msg?: string) =>
     .nullish()
     .transform((v) => (v ? v : null));
 
-const optionalId = z
+export const optionalId = z
   .string()
   .nullish()
   .transform((v) => (v ? v : null))
   .pipe(uuid.nullable());
 
-function optionalEnum<const T extends readonly [string, ...string[]]>(values: T, message = "Select a valid option") {
+export function optionalEnum<const T extends readonly [string, ...string[]]>(values: T, message = "Select a valid option") {
   return z
     .union([z.literal(""), z.null(), z.enum(values, { error: message })])
     .optional()
@@ -59,14 +59,14 @@ const countryCode = z
   .regex(/^[A-Z]{2}$/, "Select a country")
   .default("IN");
 
-const intake = z
+export const intake = z
   .string()
   .trim()
   .nullish()
   .transform((v) => (v ? v : null))
   .refine((v) => v === null || /^\d{4}-(0[1-9]|1[0-2])$/.test(v), "Use the format YYYY-MM");
 
-const money = z
+export const money = z
   .union([z.literal(""), z.null(), z.coerce.number({ error: "Enter an amount" })])
   .optional()
   .transform((v) => (v === "" || v === null || v === undefined ? null : v))
@@ -77,7 +77,7 @@ const isoDateTime = z
   .string()
   .refine((v) => !Number.isNaN(Date.parse(v)), "Enter a valid date and time");
 
-const isoDate = z
+export const isoDate = z
   .string()
   .trim()
   .nullish()

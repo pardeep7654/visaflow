@@ -44,6 +44,10 @@ cp .env.example .env
 | `PII_ENCRYPTION_KEY` | yes (prod) | Encrypts passport numbers. See "PII encryption key" below |
 | `PII_ENCRYPTION_PREVIOUS_KEYS` | rotation only | Old keys, decrypt-only |
 | `SEED_DEMO` | no | `true` creates a demo agency (never in production) |
+| `STORAGE_DRIVER` | yes (prod: `s3`) | `local` for development (refused in production) or `s3`. See "Document storage" below |
+| `STORAGE_LOCAL_DIR` | no | Local driver folder; default `<OS temp>/visaflow-storage`. Keep it outside the project |
+| `S3_BUCKET`, `S3_REGION`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY` | with `s3` | Private bucket and an access key limited to it |
+| `S3_ENDPOINT`, `S3_FORCE_PATH_STYLE` | R2 / MinIO | Endpoint for S3-compatible services; empty for AWS |
 
 ## 4. Migrate and seed
 
@@ -70,8 +74,9 @@ npm run test:e2e      # first time: npx playwright install chromium
 ```
 
 - Integration tests run `prisma migrate deploy` against `TEST_DATABASE_URL` and truncate tables between tests. If the database is unreachable they are **reported as skipped**, not passed.
-- E2E tests run against a **production build**: Playwright runs `npm run build` and then `next start` on port 3100, against `TEST_DATABASE_URL` (a dev server's hot reload caused flaky reload loops under Playwright). The first run takes a few minutes while it builds. Each run starts fresh servers, so ports 3100 and 3199 must be free. Global setup migrates and seeds the test database automatically.
+- E2E tests run against a **production build**: Playwright runs `npm run build` and then `next start` on port 3100, against `TEST_DATABASE_URL` (a dev server's hot reload caused flaky reload loops under Playwright). The first run takes a few minutes while it builds. Each run starts fresh servers, so ports 3100, 3198 and 3199 must be free. Global setup migrates and seeds the test database automatically.
 - Email goes through the real Resend SDK, pointed (via `RESEND_BASE_URL`) at a local mock of the Resend API on port 3199 (`tests/e2e/mock-email-server.ts`). Messages and all Playwright output (traces, screenshots) go to `<OS temp>/visaflow-e2e/`. E2E exercises the same email code path as production.
+- Documents use the real S3 driver against a local S3-compatible mock on port 3198 (`tests/e2e/mock-s3-server.ts`): the browser uploads directly with presigned URLs, exactly as in production. Integration tests use the local driver (files under `<OS temp>/visaflow-storage-test`) and one test runs the S3 driver against the same mock.
 - Keep the computer awake during a run: if Windows enters sleep or Modern Standby, the browser and network are suspended and tests fail with timeouts or `ERR_NETWORK_IO_SUSPENDED`.
 - If `npx playwright install chromium` can't download (slow or blocked network), use an installed browser instead: `E2E_BROWSER_CHANNEL=chrome npm run test:e2e` (or `msedge`).
 
@@ -84,6 +89,28 @@ npm run test:e2e      # first time: npx playwright install chromium
 5. Verify `GET /api/health` returns `{"status":"ok"}`.
 
 The Redis worker service (BullMQ) is introduced in Phase 6.
+
+## Document storage (Phase 4)
+
+Client documents (passports, transcripts, bank statements…) live in a **private** S3-compatible bucket. The app never exposes bucket URLs: after checking permissions and record scope it issues signed URLs that expire after **5 minutes** (uploads) or **60 seconds** (viewing/downloading). Browsers upload straight to the bucket; the app then checks the stored size and the file's real type (from its bytes) before the version becomes current. Accepted: PDF, JPG, PNG, WebP (previewable) and Word `.docx` (download only), up to 10 MB. Storage keys contain only ids, never names or file names.
+
+**Development:** nothing to set up — `STORAGE_DRIVER=local` stores files under `<OS temp>/visaflow-storage` and serves them through signed, expiring links at `/api/storage/local`. This driver is refused in production.
+
+**Production (AWS S3 or Cloudflare R2):**
+1. Create a bucket in a region close to your users (e.g. `ap-south-1` Mumbai). **Block all public access.** Turn on default encryption (SSE-S3) and **versioning** (backups, protection from accidental deletes).
+2. Add a CORS rule so browsers on your domain can upload directly:
+   ```json
+   [{ "AllowedOrigins": ["https://app.yourdomain.com"], "AllowedMethods": ["PUT", "GET"], "AllowedHeaders": ["content-type"], "MaxAgeSeconds": 3000 }]
+   ```
+3. Create an access key (IAM user or R2 API token) limited to this bucket with `s3:PutObject`, `s3:GetObject`, `s3:DeleteObject` only.
+4. Set `STORAGE_DRIVER=s3`, `S3_BUCKET`, `S3_REGION` (`auto` for R2), `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY` and, for R2, `S3_ENDPOINT=https://<account-id>.r2.cloudflarestorage.com`.
+5. Optional lifecycle rule: expire non-current object versions after 90 days.
+
+**Quota:** each plan's storage limit (`maxStorageMb`) counts completed files plus uploads started in the last hour. Deleted documents are soft-deleted and still count until purged (they stay recoverable and in the audit trail).
+
+**Abandoned uploads:** uploads that were started but never completed are removed by `npm run storage:purge-abandoned` (default: older than 24 h; `-- --hours=48` to change). Run it daily (cron / scheduled task) until background jobs arrive in Phase 6.
+
+**Not yet:** virus scanning of uploads is planned for the Phase 8 security audit. Until then only the file-type and size checks above apply — staff should open files from unknown senders with care.
 
 ## PII encryption key: setup & rotation
 

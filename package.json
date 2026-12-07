@@ -16,10 +16,13 @@
     "db:deploy": "prisma migrate deploy",
     "db:seed": "prisma db seed",
     "db:studio": "prisma studio",
+    "storage:purge-abandoned": "tsx --conditions=react-server scripts/purge-abandoned-uploads.ts",
     "postinstall": "prisma generate",
     "check": "npm run typecheck && npm run lint && npm run test"
   },
   "dependencies": {
+    "@aws-sdk/client-s3": "3.1173.0",
+    "@aws-sdk/s3-request-presigner": "3.1173.0",
     "@hookform/resolvers": "^7.0.7",
     "@node-rs/argon2": "^2.2.2",
     "@prisma/adapter-pg": "^7.10.1",
