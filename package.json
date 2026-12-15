@@ -17,6 +17,7 @@
     "db:seed": "prisma db seed",
     "db:studio": "prisma studio",
     "storage:purge-abandoned": "tsx --conditions=react-server scripts/purge-abandoned-uploads.ts",
+    "worker": "tsx --conditions=react-server scripts/notification-worker.ts",
     "postinstall": "prisma generate",
     "check": "npm run typecheck && npm run lint && npm run test"
   },

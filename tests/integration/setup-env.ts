@@ -10,3 +10,7 @@ process.env.PII_ENCRYPTION_KEY ??= "v1:" + Buffer.alloc(32, 7).toString("base64"
 // Phase 4: document storage via the local driver, OUTSIDE the project folder.
 process.env.STORAGE_DRIVER = "local";
 process.env.STORAGE_LOCAL_DIR ??= (await import("node:path")).join((await import("node:os")).tmpdir(), "visaflow-storage-test");
+// Phase 6: never reach Meta from tests — an unroutable host, and sending off.
+process.env.WHATSAPP_API_BASE_URL = "http://127.0.0.1:9";
+process.env.WHATSAPP_SEND_ENABLED = "false";
+process.env.CRON_SECRET = "test-cron-secret-0123456789";

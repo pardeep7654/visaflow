@@ -6,6 +6,9 @@ import { defineConfig, devices } from "@playwright/test";
 const PORT = Number(process.env.E2E_PORT ?? 3100);
 const MAIL_PORT = Number(process.env.E2E_MAIL_PORT ?? 3199);
 const S3_PORT = Number(process.env.E2E_S3_PORT ?? 3198);
+const WHATSAPP_PORT = Number(process.env.E2E_WHATSAPP_PORT ?? 3197);
+/** Shared with the notification spec (calls the cron endpoint like a scheduler would). */
+export const E2E_CRON_SECRET = "e2e-cron-secret-0123456789abcdef";
 
 /**
  * Optional: use an installed browser ("chrome" | "msedge") instead of the
@@ -18,6 +21,7 @@ function browserChannel() {
 /** All Playwright output lives outside the project folder. */
 export const E2E_OUTPUT_DIR = path.join(os.tmpdir(), "visaflow-e2e");
 export const MAIL_OUTBOX_DIR = path.join(E2E_OUTPUT_DIR, "mail-outbox");
+export const WHATSAPP_OUTBOX_DIR = path.join(E2E_OUTPUT_DIR, "whatsapp-outbox");
 
 /**
  * E2E runs against a PRODUCTION build (`next build` + `next start`) backed by
@@ -32,6 +36,10 @@ export const MAIL_OUTBOX_DIR = path.join(E2E_OUTPUT_DIR, "mail-outbox");
  * Documents use the real S3 driver (STORAGE_DRIVER=s3) against a local
  * S3-compatible mock (tests/support/mock-s3.ts): presigned direct uploads from
  * the browser, signed downloads and expiry — the production storage path.
+ *
+ * WhatsApp uses the real Cloud API adapter against a local mock of the Graph
+ * API (WHATSAPP_API_BASE_URL); nothing is ever sent to Meta. Notifications are
+ * processed by calling the cron endpoint, exactly as a scheduler would.
  */
 export default defineConfig({
   testDir: "tests/e2e",
@@ -62,6 +70,13 @@ export default defineConfig({
       env: { E2E_S3_PORT: String(S3_PORT) },
     },
     {
+      command: "npx tsx tests/e2e/mock-whatsapp-server.ts",
+      url: `http://localhost:${WHATSAPP_PORT}/health`,
+      reuseExistingServer: false,
+      timeout: 60_000,
+      env: { E2E_WHATSAPP_PORT: String(WHATSAPP_PORT) },
+    },
+    {
       command: `npm run build && npx next start --port ${PORT}`,
       url: `http://localhost:${PORT}/api/health`,
       // Always a fresh server: never test against a stale one.
@@ -82,6 +97,9 @@ export default defineConfig({
         S3_ACCESS_KEY_ID: "e2e-access-key",
         S3_SECRET_ACCESS_KEY: "e2e-secret-key",
         S3_FORCE_PATH_STYLE: "true",
+        WHATSAPP_API_BASE_URL: `http://127.0.0.1:${WHATSAPP_PORT}`,
+        WHATSAPP_SEND_ENABLED: "true",
+        CRON_SECRET: E2E_CRON_SECRET,
       },
     },
   ],

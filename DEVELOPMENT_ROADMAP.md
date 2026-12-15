@@ -121,10 +121,30 @@ Models: `Task`, `Invoice`, `InvoiceItem`, `Payment`, `Expense`, `Refund` (plus `
 - Recurring tasks: not in the roadmap
 - PDFs use standard fonts (no ₹ glyph or non-Latin scripts; "INR" is printed); a Unicode font can be embedded later
 
-## Phase 6: Communication and jobs
+## Phase 6: Notifications, WhatsApp and automation (implemented, awaiting approval)
 
-Models: `Integration` (encrypted credentials), `Conversation`, `Message`, `MessageTemplate`, `Notification`, `ScheduledJob`.
-WhatsApp Cloud API (verified webhooks, templates, delivery status, opt-out), Resend email, in-app notifications, Redis + BullMQ worker, Redis rate limiter.
+Models (as built): `NotificationDelivery` (job outbox), `NotificationAttempt`, `Notification`, `NotificationPreference`, `AgencyNotificationSettings`, `WhatsAppConfiguration` (encrypted credentials), `WhatsAppTemplate`, `WhatsAppMessage`; `Application.deadline`.
+
+**Done**
+- [x] Provider-independent pipeline: business events / reminder scan → notification service → PostgreSQL job queue → in-app, email (Resend) and WhatsApp (Cloud API) providers
+- [x] Asynchronous delivery with retries (exponential backoff + jitter), failure tracking, idempotency (dedupe keys + Resend idempotency keys), delivery status, structured logs, tenant isolation; never blocks business transactions
+- [x] In-app bell with unread count (30 s refresh + on focus), dropdown, notification centre with categories, filters, pagination, mark read / mark all read
+- [x] Agency-branded email templates: welcome, task assigned/due/overdue, follow-up reminders, lead assigned, application status & deadlines, missing documents, document expiry/rejection, invoice issued, payment received; configurable sender name and reply-to
+- [x] WhatsApp Cloud API: per-agency config (encrypted token & app secret, verify token shown once), approved-template mapping with ordered variables and language, signed webhooks (status updates, inbound replies), STOP opt-out → consent withdrawn, message history, mock provider for tests, Meta setup guide (SETUP.md)
+- [x] Automated reminders in Asia/Kolkata with configurable thresholds; respect preferences, tenant and branch; suppressed for completed/cancelled/submitted/deleted records; re-armed when rescheduled
+- [x] User preferences (per category: in-app, email, WhatsApp, reminder frequency) and agency channel controls (team + client channels)
+- [x] Admin: notification settings, WhatsApp connection & webhook status, template mapping, delivery log, failed & retrying, retry/cancel, consent & opt-out records
+- [x] FORCE RLS on 8 new tables, same-agency FKs, CHECK constraints, append-only attempt log, audited config changes; PII key rotation covers WhatsApp credentials
+
+**Changed from the original plan, by decision**
+- PostgreSQL outbox + cron route / `npm run worker` instead of Redis + BullMQ (no Redis infrastructure; ADR-013). Rate limiting stays in Postgres.
+- Existing `ConsentRecord` (Phase 3) reused for WhatsApp/email opt-in; no separate `Conversation` model — messages are linked to the lead/student.
+
+**Deferred**
+- Free-form two-way WhatsApp inbox (24-hour service window), media messages: later
+- Rule-based automation (`AutomationRule`): Phase 7
+- Abandoned-upload purge as a scheduled job: still `npm run storage:purge-abandoned`
+- Server-sent events/websockets for the bell (polling today)
 
 ## Phase 7: AI and automation
 

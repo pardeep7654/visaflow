@@ -1,4 +1,5 @@
 import "server-only";
+import { notifyClient } from "@/server/notifications/notify";
 import { allocateToInstalments, fiscalYearOf, formatDocumentNumber } from "@/lib/finance/gst";
 import { formatInr, fromPaise, toPaise } from "@/lib/finance/money";
 import { AppError } from "@/lib/errors";
@@ -90,6 +91,7 @@ export async function recordPayment(
     const data = { invoiceId: invoice.id, invoiceNumber: invoice.number, receiptNumber, amount: fromPaise(amount), method: input.method };
     await recordActivity(tx, { agencyId: ctx.agencyId, studentId: invoice.studentId, applicationId: invoice.applicationId, type: "PAYMENT_RECORDED", actorUserId: ctx.userId, data });
     await recordAudit({ action: "payment.recorded", entityType: "Payment", entityId: payment.id, agencyId: ctx.agencyId, actorUserId: ctx.userId, metadata: data, ...meta }, tx);
+    await notifyClient(tx, { agencyId: ctx.agencyId, type: "client.payment_received", target: { studentId: invoice.studentId }, payload: { paymentId: payment.id, receiptNumber, amount: fromPaise(amount) }, dedupeKey: `payment:${payment.id}` });
     return { paymentId: payment.id, receiptNumber };
   });
 }

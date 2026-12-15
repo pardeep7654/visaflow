@@ -1,4 +1,5 @@
 import "server-only";
+import { notifyMembers } from "@/server/notifications/notify";
 import { prisma } from "@/lib/prisma";
 import { AppError } from "@/lib/errors";
 import { isUniqueViolation } from "@/lib/db-errors";
@@ -92,7 +93,7 @@ export async function createAgency(userId: string, data: CreateAgencyData, meta:
 
       await createDefaultLeadSources(tx, agency.id);
 
-      await tx.membership.create({
+      const ownerMembership = await tx.membership.create({
         data: {
           agencyId: agency.id,
           userId,
@@ -101,7 +102,9 @@ export async function createAgency(userId: string, data: CreateAgencyData, meta:
           branchId: branch.id,
           joinedAt: now,
         },
+        select: { id: true },
       });
+      await notifyMembers(tx, { agencyId: agency.id, type: "member.welcome", membershipIds: [ownerMembership.id], payload: {}, dedupeKey: `welcome:${ownerMembership.id}` });
 
       const subscription = await tx.subscription.create({
         data: {

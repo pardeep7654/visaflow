@@ -1,5 +1,6 @@
 /**
- * Re-encrypts passport numbers that were stored with an older PII key.
+ * Re-encrypts passport numbers and WhatsApp Cloud API credentials (access token,
+ * app secret) that were stored with an older PII key.
  *
  * Usage (see SETUP.md → "PII encryption key: setup & rotation"):
  *   1. Generate a new key and set it as PII_ENCRYPTION_KEY with a HIGHER version,
@@ -13,7 +14,7 @@
  */
 import "dotenv/config";
 import pg from "pg";
-import { currentPiiKeyVersion, decryptPii, encryptPii, passportAad } from "../src/lib/security/pii-crypto";
+import { currentPiiKeyVersion, decryptPii, encryptPii, passportAad, whatsappSecretAad, whatsappTokenAad } from "../src/lib/security/pii-crypto";
 
 const BATCH = 200;
 const dryRun = process.argv.includes("--dry-run");
@@ -68,7 +69,47 @@ async function main() {
     await client.end();
   }
   if (!dryRun) console.log(`Re-encrypted ${rotated} passport record(s) to key v${current}. Failed: ${failed}.`);
-  if (failed > 0) process.exitCode = 1;
+  const wa = await rotateWhatsApp(url, current);
+  if (failed > 0 || wa.failed > 0) process.exitCode = 1;
+}
+
+/** WhatsApp credentials (one row per agency; the key version is the ciphertext's "vN:" prefix). */
+async function rotateWhatsApp(url: string, current: number) {
+  const client = new pg.Client({ connectionString: url });
+  await client.connect();
+  const prefix = `v${current}:`;
+  let rotated = 0;
+  let failed = 0;
+  try {
+    await client.query("BEGIN");
+    await client.query("SELECT set_config('app.rls_mode', 'system', true)");
+    const { rows } = await client.query<{ agencyId: string; accessTokenCiphertext: string; appSecretCiphertext: string }>(
+      `SELECT "agencyId", "accessTokenCiphertext", "appSecretCiphertext" FROM "WhatsAppConfiguration"
+       WHERE NOT starts_with("accessTokenCiphertext", $1) OR NOT starts_with("appSecretCiphertext", $1) FOR UPDATE`,
+      [prefix],
+    );
+    if (dryRun) {
+      await client.query("ROLLBACK");
+      console.log(`[dry-run] ${rows.length} WhatsApp configuration(s) would be re-encrypted to key v${current}.`);
+      return { rotated, failed };
+    }
+    for (const row of rows) {
+      try {
+        const token = encryptPii(decryptPii(row.accessTokenCiphertext, whatsappTokenAad(row.agencyId)), whatsappTokenAad(row.agencyId)).ciphertext;
+        const secret = encryptPii(decryptPii(row.appSecretCiphertext, whatsappSecretAad(row.agencyId)), whatsappSecretAad(row.agencyId)).ciphertext;
+        await client.query(`UPDATE "WhatsAppConfiguration" SET "accessTokenCiphertext" = $1, "appSecretCiphertext" = $2, "updatedAt" = now() WHERE "agencyId" = $3::uuid`, [token, secret, row.agencyId]);
+        rotated++;
+      } catch {
+        failed++;
+        console.error(`Could not re-encrypt WhatsApp credentials for agency ${row.agencyId}.`);
+      }
+    }
+    await client.query("COMMIT");
+  } finally {
+    await client.end();
+  }
+  console.log(`Re-encrypted ${rotated} WhatsApp configuration(s) to key v${current}. Failed: ${failed}.`);
+  return { rotated, failed };
 }
 
 main().catch((err) => {

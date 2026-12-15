@@ -20,9 +20,13 @@ type LayoutInput = {
   paragraphs: string[];
   action?: { label: string; url: string };
   footnote?: string;
+  /** Header brand (default "VisaFlow"); agency emails show the agency's name. */
+  brand?: string;
+  /** Footer line under the card. */
+  footer?: string;
 };
 
-function layout({ preheader, heading, paragraphs, action, footnote }: LayoutInput): string {
+function layout({ preheader, heading, paragraphs, action, footnote, brand = "VisaFlow", footer = "VisaFlow CRM · Sent because of activity on your account." }: LayoutInput): string {
   const body = paragraphs
     .map((p) => `<p style="margin:0 0 16px;font-size:15px;line-height:24px;color:#334155">${escapeHtml(p)}</p>`)
     .join("");
@@ -37,12 +41,12 @@ function layout({ preheader, heading, paragraphs, action, footnote }: LayoutInpu
 <span style="display:none;max-height:0;overflow:hidden">${escapeHtml(preheader)}</span>
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="padding:32px 12px"><tr><td align="center">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:520px;background:#ffffff;border:1px solid #e2e8f0;border-radius:12px">
-<tr><td style="background:#0b1b3f;border-radius:12px 12px 0 0;padding:18px 28px;color:#ffffff;font-weight:700;font-size:17px;letter-spacing:.2px">VisaFlow</td></tr>
+<tr><td style="background:#0b1b3f;border-radius:12px 12px 0 0;padding:18px 28px;color:#ffffff;font-weight:700;font-size:17px;letter-spacing:.2px">${escapeHtml(brand)}</td></tr>
 <tr><td style="padding:28px">
 <h1 style="margin:0 0 16px;font-size:20px;line-height:28px;color:#0f172a">${escapeHtml(heading)}</h1>
 ${body}${button}${foot}
 </td></tr></table>
-<p style="font-size:12px;color:#94a3b8;margin:16px 0 0">VisaFlow CRM · Sent because of activity on your account.</p>
+<p style="font-size:12px;color:#94a3b8;margin:16px 0 0">${escapeHtml(footer)}</p>
 </td></tr></table></body></html>`;
 }
 
@@ -124,3 +128,17 @@ export function invitationTemplate(input: {
     footnote: `This invitation expires in ${input.expiresInDays} days and can be used once. If you weren't expecting it, you can ignore this email.`,
   });
 }
+
+/** Generic notification email (Phase 6): branded, escaped, with a text version. */
+export function notificationEmail(input: { template: string; subject: string; heading: string; paragraphs: string[]; action?: { label: string; url: string }; footnote?: string; brand?: string; footer?: string }): EmailMessage {
+  return build(input.template, input.subject, {
+    preheader: input.paragraphs[0] ?? input.heading,
+    heading: input.heading,
+    paragraphs: input.paragraphs,
+    action: input.action,
+    footnote: input.footnote,
+    brand: input.brand,
+    footer: input.footer,
+  });
+}
+

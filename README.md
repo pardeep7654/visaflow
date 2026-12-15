@@ -2,7 +2,7 @@
 
 Multi-tenant SaaS CRM for immigration consultants and study-abroad agencies, starting with Punjab, Haryana and Chandigarh.
 
-> **Status: Phase 5 (tasks, finance & reports).** Authentication, team & branches, permissions, leads, follow-ups and tasks, students, applications with checklists, private document storage, GST invoices with instalments, payments, refunds, expenses and reports are implemented. Communication and background jobs arrive in Phase 6; see [DEVELOPMENT_ROADMAP.md](DEVELOPMENT_ROADMAP.md).
+> **Status: Phase 6 (notifications, WhatsApp & automation).** Authentication, team & branches, permissions, leads, follow-ups and tasks, students, applications with checklists, private document storage, GST invoices with instalments, payments, refunds, expenses, reports, in-app/email/WhatsApp notifications and automated reminders are implemented. AI and the rule engine arrive in Phase 7; see [DEVELOPMENT_ROADMAP.md](DEVELOPMENT_ROADMAP.md).
 
 ## What works today
 
@@ -22,6 +22,9 @@ Multi-tenant SaaS CRM for immigration consultants and study-abroad agencies, sta
 | Tasks | Assignable tasks linked to leads/students/applications, priorities, due dates, team view; shown with follow-ups by day and on one calendar |
 | Finance | Explicit GST setup (accountant-confirmed), services with SAC codes & rates, GST invoices (CGST/SGST/IGST or none), instalments, partial payments, receipts, refunds, void & reissue, expenses, invoice/receipt PDFs |
 | Reports | Lead-source conversion, collections, outstanding & ageing; Pro: breakdowns, GST summary, expenses & net, CSV export; dashboard charts |
+| Notifications | In-app bell (unread count, live refresh) and notification centre, per-member channel preferences, agency-branded emails, agency channel controls, delivery log with retries; PostgreSQL job queue with backoff and idempotency |
+| WhatsApp | Official Cloud API per agency (encrypted credentials), approved-template mapping, signed status/reply webhooks, consent-gated client messages, STOP opt-out, message history on leads/students; real sends only when explicitly enabled |
+| Reminders | Task due/overdue, follow-ups, document expiry, application deadlines, missing documents and status updates — Asia/Kolkata, configurable, never duplicated, suppressed once no longer relevant |
 | History | Notes, append-only activity timeline, status & assignment history, consent records with withdrawal |
 | RBAC | 40 granular permissions, record-level scope (branch + assigned), role hierarchy, owner-only billing/role management |
 | Pricing | Starter ₹1,499 · Growth ₹3,499 · Pro ₹6,999 per month (GST extra), extra users ₹399 — no payment gateway yet |
@@ -53,6 +56,7 @@ Full instructions: [SETUP.md](SETUP.md). Design and security model: [ARCHITECTUR
 | `npm run lint` | ESLint |
 | `npm test` | Vitest (unit + integration; integration is skipped if `TEST_DATABASE_URL` is unreachable) |
 | `npm run test:e2e` | Playwright end-to-end tests (need a test database) |
+| `npm run worker` | Long-running notification & reminder processor (alternative to the cron route) |
 | `npm run storage:purge-abandoned` | Removes document uploads that were started but never completed (run daily) |
 | `npm run check` | typecheck + lint + test |
 | `npm run db:migrate` | Create/apply a migration in development |

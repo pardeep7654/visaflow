@@ -103,6 +103,8 @@ const applicationFields = {
   courseId: optionalId,
   intake,
   externalRef: text(80),
+  /** Submission deadline (drives deadline reminders). */
+  deadline: isoDate,
 };
 
 const courseNeedsUniversity = <T extends { universityId: string | null; courseId: string | null }>(d: T) => !d.courseId || !!d.universityId;

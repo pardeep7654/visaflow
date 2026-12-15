@@ -39,7 +39,7 @@ export default async function EditApplicationPage({ params }: PageProps<"/[agenc
           studentId={a.studentId}
           applicationId={a.id}
           universities={universities}
-          defaults={{ visaType: a.visaType, country: a.country as never, universityId: a.universityId ?? "", courseId: a.courseId ?? "", intake: a.intake ?? "", externalRef: a.externalRef ?? "" }}
+          defaults={{ visaType: a.visaType, country: a.country as never, universityId: a.universityId ?? "", courseId: a.courseId ?? "", intake: a.intake ?? "", externalRef: a.externalRef ?? "", deadline: a.deadline ? a.deadline.toISOString().slice(0, 10) : "" }}
         />
       </div>
     </div>

@@ -21,7 +21,8 @@ const PUBLIC_PATHS = new Set([
   "/invite",
 ]);
 
-const PUBLIC_PREFIXES = ["/api/auth/", "/api/health", "/api/webhooks/"];
+// /api/cron/ authenticates with CRON_SECRET; /api/webhooks/ with provider signatures.
+const PUBLIC_PREFIXES = ["/api/auth/", "/api/health", "/api/webhooks/", "/api/cron/"];
 
 const SESSION_COOKIES = ["authjs.session-token", "__Secure-authjs.session-token"];
 

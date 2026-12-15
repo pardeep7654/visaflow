@@ -178,6 +178,11 @@ describe("guardrail: RLS system mode is confined to reviewed files", () => {
       "src/server/services/auth.service.ts",
       // Phase 4: purge of abandoned uploads across agencies (scripts only).
       "src/server/services/document-maintenance.service.ts",
+      // Phase 6: delivery worker (claims across agencies), reminder scan (lists
+      // agencies only) and the WhatsApp webhook (finds the agency by URL key).
+      "src/server/notifications/worker.ts",
+      "src/server/notifications/reminders.ts",
+      "src/server/notifications/whatsapp-webhook.ts",
       "src/server/services/invitation.service.ts",
       "src/server/services/tenant-resolver.ts",
     ]);

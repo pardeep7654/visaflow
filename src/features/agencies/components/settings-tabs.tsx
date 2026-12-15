@@ -11,6 +11,9 @@ export function SettingsTabs({ agencySlug }: { agencySlug: string }) {
     { href: `/${agencySlug}/settings/permissions`, label: "Roles & permissions" },
     { href: `/${agencySlug}/settings/lead-sources`, label: "Lead sources" },
     { href: `/${agencySlug}/settings/finance`, label: "Finance" },
+    { href: `/${agencySlug}/settings/notifications`, label: "Notifications" },
+    { href: `/${agencySlug}/settings/whatsapp`, label: "WhatsApp" },
+    { href: `/${agencySlug}/settings/notification-logs`, label: "Delivery log" },
   ];
   return (
     <nav aria-label="Settings sections" className="-mb-2 flex gap-1 overflow-x-auto border-b">

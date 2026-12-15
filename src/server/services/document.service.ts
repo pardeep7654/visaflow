@@ -1,4 +1,5 @@
 import "server-only";
+import { notifyMembers } from "@/server/notifications/notify";
 import { randomUUID } from "node:crypto";
 import {
   DOCUMENT_FILE_TYPES,
@@ -285,6 +286,18 @@ export async function reviewDocument(
     const verified = input.decision === "VERIFIED";
     await recordActivity(tx, { agencyId: ctx.agencyId, studentId: doc.studentId, applicationId: doc.applicationId, type: verified ? "DOCUMENT_VERIFIED" : "DOCUMENT_REJECTED", actorUserId: ctx.userId, data });
     await recordAudit({ action: verified ? "document.verified" : "document.rejected", entityType: "Document", entityId: doc.id, agencyId: ctx.agencyId, actorUserId: ctx.userId, metadata: data, ...meta }, tx);
+    if (!verified) {
+      const student = await tx.student.findUniqueOrThrow({ where: { id: doc.studentId }, select: { fullName: true, assignedMembershipId: true } });
+      const uploader = await tx.membership.findFirst({ where: { agencyId: ctx.agencyId, userId: doc.uploadedByUserId }, select: { id: true } });
+      await notifyMembers(tx, {
+        agencyId: ctx.agencyId,
+        type: "document.rejected",
+        membershipIds: [student.assignedMembershipId, uploader?.id],
+        excludeMembershipId: ctx.membershipId,
+        payload: { documentId: doc.id, title: doc.title, studentId: doc.studentId, studentName: student.fullName, reason: rejectionReason },
+        dedupeKey: `doc-rejected:${doc.id}:${doc.currentVersion}`,
+      });
+    }
   });
 }
 

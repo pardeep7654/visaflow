@@ -120,44 +120,46 @@ model User {
   updatedAt        DateTime     @updatedAt
   deletedAt        DateTime?
 
-  memberships         Membership[]               @relation("MembershipUser")
-  invitedMemberships  Membership[]               @relation("MembershipInvitedBy")
-  sessions            Session[]
-  verificationTokens  VerificationToken[]
-  createdAgencies     Agency[]                   @relation("AgencyCreatedBy")
-  auditLogs           AuditLog[]
-  invitationsSent     Invitation[]               @relation("InvitationInvitedBy")
-  leadsCreated        Lead[]                     @relation("LeadCreatedBy")
-  leadsArchived       Lead[]                     @relation("LeadArchivedBy")
-  leadStatusChanges   LeadStatusChange[]         @relation("LeadStatusChangedBy")
-  leadAssignmentsMade LeadAssignment[]           @relation("LeadAssignedBy")
-  followUpsCompleted  FollowUp[]                 @relation("FollowUpCompletedBy")
-  followUpsCreated    FollowUp[]                 @relation("FollowUpCreatedBy")
-  studentsConverted   Student[]                  @relation("StudentConvertedBy")
-  passportsUpdated    StudentPassport[]          @relation("PassportUpdatedBy")
-  notesAuthored       Note[]                     @relation("NoteAuthor")
-  activities          ActivityLog[]              @relation("ActivityActor")
-  consentsRecorded    ConsentRecord[]            @relation("ConsentRecordedBy")
-  consentsWithdrawn   ConsentRecord[]            @relation("ConsentWithdrawnBy")
-  invitationsAccepted Invitation[]               @relation("InvitationAcceptedBy")
-  applicationsCreated Application[]              @relation("ApplicationCreatedBy")
-  applicationsDeleted Application[]              @relation("ApplicationDeletedBy")
-  applicationStages   ApplicationStageHistory[]  @relation("ApplicationStageChangedBy")
-  checklistWaivers    ApplicationChecklistItem[] @relation("ChecklistItemWaivedBy")
-  documentsUploaded   Document[]                 @relation("DocumentUploadedBy")
-  documentsReviewed   Document[]                 @relation("DocumentReviewedBy")
-  documentsDeleted    Document[]                 @relation("DocumentDeletedBy")
-  documentVersions    DocumentVersion[]          @relation("DocumentVersionUploadedBy")
-  tasksCreated        Task[]                     @relation("TaskCreatedBy")
-  tasksCompleted      Task[]                     @relation("TaskCompletedBy")
-  invoicesCreated     Invoice[]                  @relation("InvoiceCreatedBy")
-  invoicesIssued      Invoice[]                  @relation("InvoiceIssuedBy")
-  invoicesVoided      Invoice[]                  @relation("InvoiceVoidedBy")
-  paymentsRecorded    Payment[]                  @relation("PaymentRecordedBy")
-  refundsRecorded     Refund[]                   @relation("RefundRecordedBy")
-  expensesRecorded    Expense[]                  @relation("ExpenseRecordedBy")
-  expensesDeleted     Expense[]                  @relation("ExpenseDeletedBy")
-  financeConfirmed    FinanceSettings[]          @relation("FinanceTaxSetupConfirmedBy")
+  memberships                 Membership[]                 @relation("MembershipUser")
+  invitedMemberships          Membership[]                 @relation("MembershipInvitedBy")
+  sessions                    Session[]
+  verificationTokens          VerificationToken[]
+  createdAgencies             Agency[]                     @relation("AgencyCreatedBy")
+  auditLogs                   AuditLog[]
+  invitationsSent             Invitation[]                 @relation("InvitationInvitedBy")
+  leadsCreated                Lead[]                       @relation("LeadCreatedBy")
+  leadsArchived               Lead[]                       @relation("LeadArchivedBy")
+  leadStatusChanges           LeadStatusChange[]           @relation("LeadStatusChangedBy")
+  leadAssignmentsMade         LeadAssignment[]             @relation("LeadAssignedBy")
+  followUpsCompleted          FollowUp[]                   @relation("FollowUpCompletedBy")
+  followUpsCreated            FollowUp[]                   @relation("FollowUpCreatedBy")
+  studentsConverted           Student[]                    @relation("StudentConvertedBy")
+  passportsUpdated            StudentPassport[]            @relation("PassportUpdatedBy")
+  notesAuthored               Note[]                       @relation("NoteAuthor")
+  activities                  ActivityLog[]                @relation("ActivityActor")
+  consentsRecorded            ConsentRecord[]              @relation("ConsentRecordedBy")
+  consentsWithdrawn           ConsentRecord[]              @relation("ConsentWithdrawnBy")
+  invitationsAccepted         Invitation[]                 @relation("InvitationAcceptedBy")
+  applicationsCreated         Application[]                @relation("ApplicationCreatedBy")
+  applicationsDeleted         Application[]                @relation("ApplicationDeletedBy")
+  applicationStages           ApplicationStageHistory[]    @relation("ApplicationStageChangedBy")
+  checklistWaivers            ApplicationChecklistItem[]   @relation("ChecklistItemWaivedBy")
+  documentsUploaded           Document[]                   @relation("DocumentUploadedBy")
+  documentsReviewed           Document[]                   @relation("DocumentReviewedBy")
+  documentsDeleted            Document[]                   @relation("DocumentDeletedBy")
+  documentVersions            DocumentVersion[]            @relation("DocumentVersionUploadedBy")
+  tasksCreated                Task[]                       @relation("TaskCreatedBy")
+  tasksCompleted              Task[]                       @relation("TaskCompletedBy")
+  invoicesCreated             Invoice[]                    @relation("InvoiceCreatedBy")
+  invoicesIssued              Invoice[]                    @relation("InvoiceIssuedBy")
+  invoicesVoided              Invoice[]                    @relation("InvoiceVoidedBy")
+  paymentsRecorded            Payment[]                    @relation("PaymentRecordedBy")
+  refundsRecorded             Refund[]                     @relation("RefundRecordedBy")
+  expensesRecorded            Expense[]                    @relation("ExpenseRecordedBy")
+  expensesDeleted             Expense[]                    @relation("ExpenseDeletedBy")
+  financeConfirmed            FinanceSettings[]            @relation("FinanceTaxSetupConfirmedBy")
+  notificationSettingsUpdated AgencyNotificationSettings[] @relation("NotificationSettingsUpdatedBy")
+  whatsappConfigsUpdated      WhatsAppConfiguration[]      @relation("WhatsAppConfigUpdatedBy")
 
   @@index([status])
 }
@@ -231,47 +233,55 @@ model Agency {
   updatedAt             DateTime     @updatedAt
   deletedAt             DateTime?
 
-  createdBy         User?                      @relation("AgencyCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
-  memberships       Membership[]
-  branches          Branch[]
-  subscription      Subscription?
-  subEvents         SubscriptionEvent[]
-  usage             UsageRecord[]
-  auditLogs         AuditLog[]
-  logo              AgencyLogo?
-  invitations       Invitation[]
-  rolePolicies      AgencyRolePolicy[]
-  leadSources       LeadSource[]
-  leads             Lead[]
-  leadStatusChanges LeadStatusChange[]
-  leadAssignments   LeadAssignment[]
-  followUps         FollowUp[]
-  students          Student[]
-  passports         StudentPassport[]
-  education         Education[]
-  testScores        TestScore[]
-  notes             Note[]
-  activities        ActivityLog[]
-  consents          ConsentRecord[]
-  universities      University[]
-  courses           Course[]
-  applications      Application[]
-  applicationStages ApplicationStageHistory[]
-  checklists        DocumentChecklist[]
-  checklistItems    DocumentChecklistItem[]
-  appChecklistItems ApplicationChecklistItem[]
-  documents         Document[]
-  documentVersions  DocumentVersion[]
-  tasks             Task[]
-  financeSettings   FinanceSettings?
-  billableServices  BillableService[]
-  invoices          Invoice[]
-  invoiceItems      InvoiceItem[]
-  instalments       InvoiceInstalment[]
-  payments          Payment[]
-  refunds           Refund[]
-  expenses          Expense[]
-  sequences         DocumentSequence[]
+  createdBy              User?                       @relation("AgencyCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  memberships            Membership[]
+  branches               Branch[]
+  subscription           Subscription?
+  subEvents              SubscriptionEvent[]
+  usage                  UsageRecord[]
+  auditLogs              AuditLog[]
+  logo                   AgencyLogo?
+  invitations            Invitation[]
+  rolePolicies           AgencyRolePolicy[]
+  leadSources            LeadSource[]
+  leads                  Lead[]
+  leadStatusChanges      LeadStatusChange[]
+  leadAssignments        LeadAssignment[]
+  followUps              FollowUp[]
+  students               Student[]
+  passports              StudentPassport[]
+  education              Education[]
+  testScores             TestScore[]
+  notes                  Note[]
+  activities             ActivityLog[]
+  consents               ConsentRecord[]
+  universities           University[]
+  courses                Course[]
+  applications           Application[]
+  applicationStages      ApplicationStageHistory[]
+  checklists             DocumentChecklist[]
+  checklistItems         DocumentChecklistItem[]
+  appChecklistItems      ApplicationChecklistItem[]
+  documents              Document[]
+  documentVersions       DocumentVersion[]
+  tasks                  Task[]
+  financeSettings        FinanceSettings?
+  billableServices       BillableService[]
+  invoices               Invoice[]
+  invoiceItems           InvoiceItem[]
+  instalments            InvoiceInstalment[]
+  payments               Payment[]
+  refunds                Refund[]
+  expenses               Expense[]
+  sequences              DocumentSequence[]
+  notifications          Notification[]
+  notificationDeliveries NotificationDelivery[]
+  notificationAttempts   NotificationAttempt[]
+  notificationPrefs      NotificationPreference[]
+  notificationSettings   AgencyNotificationSettings?
+  whatsappConfig         WhatsAppConfiguration?
+  whatsappTemplates      WhatsAppTemplate[]
+  whatsappMessages       WhatsAppMessage[]
 
   @@index([status])
 }
@@ -349,21 +359,24 @@ model Membership {
   createdAt     DateTime         @default(now())
   updatedAt     DateTime         @updatedAt
 
-  agency              Agency           @relation(fields: [agencyId], references: [id], onDelete: Restrict)
-  user                User             @relation("MembershipUser", fields: [userId], references: [id], onDelete: Restrict)
-  invitedBy           User?            @relation("MembershipInvitedBy", fields: [invitedById], references: [id], onDelete: SetNull)
+  agency                 Agency                   @relation(fields: [agencyId], references: [id], onDelete: Restrict)
+  user                   User                     @relation("MembershipUser", fields: [userId], references: [id], onDelete: Restrict)
+  invitedBy              User?                    @relation("MembershipInvitedBy", fields: [invitedById], references: [id], onDelete: SetNull)
   // Composite FK: a membership can only point at a branch of the SAME agency.
-  branch              Branch?          @relation("MembershipBranch", fields: [agencyId, branchId], references: [agencyId, id], onDelete: Restrict)
-  managedBranch       Branch?          @relation("BranchManager")
-  assignedLeads       Lead[]           @relation("LeadAssignee")
-  leadAssignmentsFrom LeadAssignment[] @relation("LeadAssignmentFrom")
-  leadAssignmentsTo   LeadAssignment[] @relation("LeadAssignmentTo")
-  assignedFollowUps   FollowUp[]       @relation("FollowUpAssignee")
-  assignedStudents    Student[]        @relation("StudentAssignee")
-  convertedStudents   Student[]        @relation("StudentConvertedFor")
-  assignedApps        Application[]    @relation("ApplicationAssignee")
-  assignedTasks       Task[]           @relation("TaskAssignee")
-  paymentsCredited    Payment[]        @relation("PaymentCounsellor")
+  branch                 Branch?                  @relation("MembershipBranch", fields: [agencyId, branchId], references: [agencyId, id], onDelete: Restrict)
+  managedBranch          Branch?                  @relation("BranchManager")
+  assignedLeads          Lead[]                   @relation("LeadAssignee")
+  leadAssignmentsFrom    LeadAssignment[]         @relation("LeadAssignmentFrom")
+  leadAssignmentsTo      LeadAssignment[]         @relation("LeadAssignmentTo")
+  assignedFollowUps      FollowUp[]               @relation("FollowUpAssignee")
+  assignedStudents       Student[]                @relation("StudentAssignee")
+  convertedStudents      Student[]                @relation("StudentConvertedFor")
+  assignedApps           Application[]            @relation("ApplicationAssignee")
+  assignedTasks          Task[]                   @relation("TaskAssignee")
+  paymentsCredited       Payment[]                @relation("PaymentCounsellor")
+  notifications          Notification[]
+  notificationDeliveries NotificationDelivery[]
+  notificationPrefs      NotificationPreference[]
 
   @@unique([agencyId, userId])
   @@unique([agencyId, id])
@@ -752,20 +765,22 @@ model Lead {
   createdAt            DateTime        @default(now())
   updatedAt            DateTime        @updatedAt
 
-  agency        Agency             @relation(fields: [agencyId], references: [id], onDelete: Restrict)
-  branch        Branch             @relation("LeadBranch", fields: [agencyId, branchId], references: [agencyId, id], onDelete: Restrict)
-  source        LeadSource?        @relation(fields: [agencyId, sourceId], references: [agencyId, id], onDelete: Restrict)
-  assignee      Membership?        @relation("LeadAssignee", fields: [agencyId, assignedMembershipId], references: [agencyId, id], onDelete: Restrict)
-  createdBy     User               @relation("LeadCreatedBy", fields: [createdByUserId], references: [id], onDelete: Restrict)
-  archivedBy    User?              @relation("LeadArchivedBy", fields: [archivedByUserId], references: [id], onDelete: Restrict)
-  statusChanges LeadStatusChange[]
-  assignments   LeadAssignment[]
-  followUps     FollowUp[]
-  notes         Note[]
-  activities    ActivityLog[]
-  consents      ConsentRecord[]
-  student       Student?
-  tasks         Task[]
+  agency                 Agency                 @relation(fields: [agencyId], references: [id], onDelete: Restrict)
+  branch                 Branch                 @relation("LeadBranch", fields: [agencyId, branchId], references: [agencyId, id], onDelete: Restrict)
+  source                 LeadSource?            @relation(fields: [agencyId, sourceId], references: [agencyId, id], onDelete: Restrict)
+  assignee               Membership?            @relation("LeadAssignee", fields: [agencyId, assignedMembershipId], references: [agencyId, id], onDelete: Restrict)
+  createdBy              User                   @relation("LeadCreatedBy", fields: [createdByUserId], references: [id], onDelete: Restrict)
+  archivedBy             User?                  @relation("LeadArchivedBy", fields: [archivedByUserId], references: [id], onDelete: Restrict)
+  statusChanges          LeadStatusChange[]
+  assignments            LeadAssignment[]
+  followUps              FollowUp[]
+  notes                  Note[]
+  activities             ActivityLog[]
+  consents               ConsentRecord[]
+  student                Student?
+  tasks                  Task[]
+  notificationDeliveries NotificationDelivery[]
+  whatsappMessages       WhatsAppMessage[]
 
   @@unique([agencyId, id])
   @@index([agencyId, status])
@@ -888,23 +903,25 @@ model Student {
   createdAt                DateTime      @default(now())
   updatedAt                DateTime      @updatedAt
 
-  agency       Agency           @relation(fields: [agencyId], references: [id], onDelete: Restrict)
-  branch       Branch           @relation("StudentBranch", fields: [agencyId, branchId], references: [agencyId, id], onDelete: Restrict)
-  lead         Lead?            @relation(fields: [agencyId, leadId], references: [agencyId, id], onDelete: Restrict)
-  assignee     Membership?      @relation("StudentAssignee", fields: [agencyId, assignedMembershipId], references: [agencyId, id], onDelete: Restrict)
-  convertedFor Membership?      @relation("StudentConvertedFor", fields: [agencyId, convertedForMembershipId], references: [agencyId, id], onDelete: Restrict)
-  convertedBy  User?            @relation("StudentConvertedBy", fields: [convertedByUserId], references: [id], onDelete: Restrict)
-  passport     StudentPassport?
-  education    Education[]
-  testScores   TestScore[]
-  followUps    FollowUp[]
-  notes        Note[]
-  activities   ActivityLog[]
-  consents     ConsentRecord[]
-  applications Application[]
-  documents    Document[]
-  tasks        Task[]
-  invoices     Invoice[]
+  agency                 Agency                 @relation(fields: [agencyId], references: [id], onDelete: Restrict)
+  branch                 Branch                 @relation("StudentBranch", fields: [agencyId, branchId], references: [agencyId, id], onDelete: Restrict)
+  lead                   Lead?                  @relation(fields: [agencyId, leadId], references: [agencyId, id], onDelete: Restrict)
+  assignee               Membership?            @relation("StudentAssignee", fields: [agencyId, assignedMembershipId], references: [agencyId, id], onDelete: Restrict)
+  convertedFor           Membership?            @relation("StudentConvertedFor", fields: [agencyId, convertedForMembershipId], references: [agencyId, id], onDelete: Restrict)
+  convertedBy            User?                  @relation("StudentConvertedBy", fields: [convertedByUserId], references: [id], onDelete: Restrict)
+  passport               StudentPassport?
+  education              Education[]
+  testScores             TestScore[]
+  followUps              FollowUp[]
+  notes                  Note[]
+  activities             ActivityLog[]
+  consents               ConsentRecord[]
+  applications           Application[]
+  documents              Document[]
+  tasks                  Task[]
+  invoices               Invoice[]
+  notificationDeliveries NotificationDelivery[]
+  whatsappMessages       WhatsAppMessage[]
 
   @@unique([agencyId, id])
   /// One student per lead (prevents double conversion at the database level).
@@ -1175,6 +1192,8 @@ model Application {
   courseId             String?           @db.Uuid
   /// YYYY-MM
   intake               String?
+  /// Submission deadline (university / embassy), for reminders. Phase 6.
+  deadline             DateTime?         @db.Date
   /// External number (university / embassy / portal reference).
   externalRef          String?
   assignedMembershipId String?           @db.Uuid
@@ -1737,4 +1756,297 @@ model Expense {
 
   @@index([agencyId, spentOn])
   @@index([agencyId, branchId, spentOn])
+}
+
+// =============================================================================
+// Phase 6 — notifications, WhatsApp & reminders
+// =============================================================================
+// Delivery is asynchronous through a PostgreSQL outbox: every message to send
+// is a NotificationDelivery row (unique dedupe key per agency + channel),
+// claimed by workers with FOR UPDATE SKIP LOCKED and retried with backoff.
+
+enum NotificationChannel {
+  IN_APP
+  EMAIL
+  WHATSAPP
+}
+
+enum NotificationCategory {
+  TASKS
+  FOLLOW_UPS
+  LEADS
+  APPLICATIONS
+  DOCUMENTS
+  FINANCE
+  SYSTEM
+}
+
+enum DeliveryStatus {
+  QUEUED
+  PROCESSING
+  SENT
+  DELIVERED
+  READ
+  FAILED
+  SKIPPED
+  CANCELLED
+}
+
+enum RecipientKind {
+  MEMBER
+  CLIENT
+}
+
+enum AttemptOutcome {
+  SUCCESS
+  RETRY
+  FAILED
+  SKIPPED
+}
+
+enum ReminderFrequency {
+  ONCE
+  DAILY
+}
+
+/// What a WhatsApp template is used for (agency maps its approved templates).
+enum WhatsAppPurpose {
+  FOLLOW_UP_REMINDER
+  APPLICATION_STATUS
+  APPLICATION_DEADLINE
+  DOCUMENT_MISSING
+  DOCUMENT_EXPIRY
+  INVOICE_ISSUED
+  PAYMENT_RECEIVED
+  STAFF_ALERT
+}
+
+enum WhatsAppTemplateCategory {
+  UTILITY
+  MARKETING
+}
+
+enum MessageDirection {
+  OUTBOUND
+  INBOUND
+}
+
+enum WhatsAppMessageStatus {
+  SENT
+  DELIVERED
+  READ
+  FAILED
+  RECEIVED
+}
+
+/// In-app notification for one team member.
+model Notification {
+  id           String               @id @default(uuid(7)) @db.Uuid
+  agencyId     String               @db.Uuid
+  membershipId String               @db.Uuid
+  category     NotificationCategory
+  /// Event type, e.g. "task.assigned".
+  type         String
+  title        String
+  body         String
+  /// Relative path inside the agency workspace, e.g. /tasks.
+  link         String?
+  deliveryId   String?              @db.Uuid
+  readAt       DateTime?
+  createdAt    DateTime             @default(now())
+
+  agency     Agency                @relation(fields: [agencyId], references: [id], onDelete: Restrict)
+  membership Membership            @relation(fields: [agencyId, membershipId], references: [agencyId, id], onDelete: Restrict)
+  delivery   NotificationDelivery? @relation(fields: [agencyId, deliveryId], references: [agencyId, id], onDelete: Restrict)
+
+  @@unique([agencyId, id])
+  /// One in-app notification per delivery (idempotent processing).
+  @@unique([agencyId, deliveryId])
+  @@index([agencyId, membershipId, readAt])
+  @@index([agencyId, membershipId, createdAt])
+}
+
+/// Outbox / job / delivery record: one message to one recipient on one channel.
+model NotificationDelivery {
+  id                String               @id @default(uuid(7)) @db.Uuid
+  agencyId          String               @db.Uuid
+  channel           NotificationChannel
+  category          NotificationCategory
+  type              String
+  /// Idempotency key: the same event never produces two deliveries.
+  dedupeKey         String
+  recipientKind     RecipientKind
+  membershipId      String?              @db.Uuid
+  leadId            String?              @db.Uuid
+  studentId         String?              @db.Uuid
+  /// Template variables (no secrets). Rendered at send time.
+  payload           Json                 @default("{}")
+  status            DeliveryStatus       @default(QUEUED)
+  attempts          Int                  @default(0)
+  maxAttempts       Int                  @default(5)
+  nextAttemptAt     DateTime             @default(now())
+  lockedUntil       DateTime?
+  lockedBy          String?
+  /// Where it was sent (masked), for the delivery log.
+  sentTo            String?
+  providerMessageId String?
+  lastErrorCode     String?
+  lastError         String?
+  sentAt            DateTime?
+  deliveredAt       DateTime?
+  readAt            DateTime?
+  completedAt       DateTime?
+  createdAt         DateTime             @default(now())
+  updatedAt         DateTime             @updatedAt
+
+  agency       Agency                @relation(fields: [agencyId], references: [id], onDelete: Restrict)
+  membership   Membership?           @relation(fields: [agencyId, membershipId], references: [agencyId, id], onDelete: Restrict)
+  lead         Lead?                 @relation(fields: [agencyId, leadId], references: [agencyId, id], onDelete: Restrict)
+  student      Student?              @relation(fields: [agencyId, studentId], references: [agencyId, id], onDelete: Restrict)
+  attemptLog   NotificationAttempt[]
+  notification Notification[]
+  whatsapp     WhatsAppMessage[]
+
+  @@unique([agencyId, id])
+  @@unique([agencyId, channel, dedupeKey])
+  /// Worker claim order (cross-tenant).
+  @@index([status, nextAttemptAt])
+  @@index([agencyId, status, createdAt])
+  @@index([agencyId, channel, providerMessageId])
+}
+
+/// Append-only log of every send attempt (trigger).
+model NotificationAttempt {
+  id         String         @id @default(uuid(7)) @db.Uuid
+  agencyId   String         @db.Uuid
+  deliveryId String         @db.Uuid
+  attempt    Int
+  outcome    AttemptOutcome
+  errorCode  String?
+  error      String?
+  durationMs Int?
+  createdAt  DateTime       @default(now())
+
+  agency   Agency               @relation(fields: [agencyId], references: [id], onDelete: Restrict)
+  delivery NotificationDelivery @relation(fields: [agencyId, deliveryId], references: [agencyId, id], onDelete: Restrict)
+
+  @@index([agencyId, deliveryId, createdAt])
+}
+
+/// A member's own choices per category (absent row = defaults).
+model NotificationPreference {
+  id                String               @id @default(uuid(7)) @db.Uuid
+  agencyId          String               @db.Uuid
+  membershipId      String               @db.Uuid
+  category          NotificationCategory
+  inApp             Boolean              @default(true)
+  email             Boolean              @default(true)
+  whatsapp          Boolean              @default(false)
+  reminderFrequency ReminderFrequency    @default(ONCE)
+  updatedAt         DateTime             @updatedAt
+
+  agency     Agency     @relation(fields: [agencyId], references: [id], onDelete: Restrict)
+  membership Membership @relation(fields: [agencyId, membershipId], references: [agencyId, id], onDelete: Restrict)
+
+  @@unique([agencyId, membershipId, category])
+}
+
+/// Agency-wide channel switches, reminder timing and email sender details.
+model AgencyNotificationSettings {
+  agencyId                    String   @id @db.Uuid
+  inAppEnabled                Boolean  @default(true)
+  emailEnabled                Boolean  @default(true)
+  whatsappEnabled             Boolean  @default(false)
+  /// Messages to clients (leads/students) — always also need their consent.
+  clientEmailEnabled          Boolean  @default(false)
+  clientWhatsappEnabled       Boolean  @default(false)
+  emailFromName               String?
+  emailReplyTo                String?
+  taskDueLeadMinutes          Int      @default(120)
+  followUpLeadMinutes         Int      @default(60)
+  documentExpiryDays          Int[]    @default([30, 7])
+  applicationDeadlineDays     Int[]    @default([14, 3])
+  missingDocumentIntervalDays Int      @default(7)
+  updatedByUserId             String?  @db.Uuid
+  createdAt                   DateTime @default(now())
+  updatedAt                   DateTime @updatedAt
+
+  agency    Agency @relation(fields: [agencyId], references: [id], onDelete: Restrict)
+  updatedBy User?  @relation("NotificationSettingsUpdatedBy", fields: [updatedByUserId], references: [id], onDelete: Restrict)
+}
+
+/// Per-agency WhatsApp Business (Meta Cloud API) connection. Secrets are
+/// encrypted (AES-256-GCM, PII key, agency-bound AAD) and never shown again.
+model WhatsAppConfiguration {
+  agencyId              String    @id @db.Uuid
+  phoneNumberId         String
+  businessAccountId     String
+  displayPhoneNumber    String?
+  accessTokenCiphertext String
+  accessTokenLast4      String
+  appSecretCiphertext   String
+  /// SHA-256 of the webhook verify token (the token is shown once).
+  verifyTokenHash       String
+  /// Opaque key in the webhook URL (/api/webhooks/whatsapp/<key>).
+  webhookKey            String    @unique
+  defaultLanguage       String    @default("en")
+  isEnabled             Boolean   @default(false)
+  lastWebhookAt         DateTime?
+  webhookVerifiedAt     DateTime?
+  updatedByUserId       String    @db.Uuid
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @updatedAt
+
+  agency    Agency @relation(fields: [agencyId], references: [id], onDelete: Restrict)
+  updatedBy User   @relation("WhatsAppConfigUpdatedBy", fields: [updatedByUserId], references: [id], onDelete: Restrict)
+}
+
+/// Mapping of an agency's Meta-approved templates to VisaFlow events.
+model WhatsAppTemplate {
+  id           String                   @id @default(uuid(7)) @db.Uuid
+  agencyId     String                   @db.Uuid
+  purpose      WhatsAppPurpose
+  templateName String
+  language     String
+  category     WhatsAppTemplateCategory @default(UTILITY)
+  /// Ordered variable names for {{1}}, {{2}}, … (e.g. client_name, date).
+  parameters   String[]
+  isActive     Boolean                  @default(true)
+  createdAt    DateTime                 @default(now())
+  updatedAt    DateTime                 @updatedAt
+
+  agency Agency @relation(fields: [agencyId], references: [id], onDelete: Restrict)
+
+  @@unique([agencyId, id])
+  @@unique([agencyId, purpose, language])
+}
+
+/// WhatsApp message history (outbound templates and inbound replies).
+model WhatsAppMessage {
+  id           String                @id @default(uuid(7)) @db.Uuid
+  agencyId     String                @db.Uuid
+  direction    MessageDirection
+  phoneE164    String
+  waMessageId  String?
+  deliveryId   String?               @db.Uuid
+  leadId       String?               @db.Uuid
+  studentId    String?               @db.Uuid
+  templateName String?
+  /// Inbound text (truncated) or a rendered preview of the outbound template.
+  body         String?
+  status       WhatsAppMessageStatus
+  errorCode    String?
+  errorTitle   String?
+  createdAt    DateTime              @default(now())
+  updatedAt    DateTime              @updatedAt
+
+  agency   Agency                @relation(fields: [agencyId], references: [id], onDelete: Restrict)
+  delivery NotificationDelivery? @relation(fields: [agencyId, deliveryId], references: [agencyId, id], onDelete: Restrict)
+  lead     Lead?                 @relation(fields: [agencyId, leadId], references: [agencyId, id], onDelete: Restrict)
+  student  Student?              @relation(fields: [agencyId, studentId], references: [agencyId, id], onDelete: Restrict)
+
+  @@unique([agencyId, waMessageId])
+  @@index([agencyId, phoneE164, createdAt])
+  @@index([agencyId, studentId, createdAt])
+  @@index([agencyId, leadId, createdAt])
 }

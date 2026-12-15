@@ -2,7 +2,7 @@
 
 ## 1. Overview
 
-VisaFlow is a single Next.js application (UI, Server Actions, Route Handlers) backed by PostgreSQL through Prisma. Background work (Phase 6+) runs in a separate BullMQ worker that shares the same service layer.
+VisaFlow is a single Next.js application (UI, Server Actions, Route Handlers) backed by PostgreSQL through Prisma. Background work (notifications and reminders, Phase 6) is a PostgreSQL outbox processed by a cron-triggered route or a long-running worker (`npm run worker`) that share the same service layer — see ADR-013.
 
 ```
 Browser ──► proxy.ts (optimistic cookie check only)
@@ -41,12 +41,14 @@ src/
     (dashboard)/[agencySlug]/   tenant-scoped app (layout resolves tenant)
     api/auth/[...nextauth]/     Auth.js handlers
     api/health/         readiness probe
+    api/cron/notifications/      notification runner (Bearer CRON_SECRET)
+    api/webhooks/whatsapp/[key]/ WhatsApp Cloud API webhook (signed)
   components/{ui,layout,shared,brand}
   features/{auth,agencies}/{actions.ts,components/}
   generated/prisma/     Prisma client (generated, git-ignored)
   hooks/                use-server-form (RHF ↔ Server Action bridge)
   lib/                  auth, tenant, permissions, prisma, env, logger, security/, validations/
-  server/{auth,actions,services,repositories}
+  server/{auth,actions,services,repositories,notifications}
   proxy.ts
 tests/{unit,integration,e2e}
 ```
@@ -239,6 +241,28 @@ Access goes through `getDocumentAccessUrl`: scope + passport check, then a **60-
 
 **PDFs** (`src/server/finance/pdf.ts`, pdf-lib) are rendered on request from the stored snapshot and served `private, no-store` with a sandbox CSP by authenticated route handlers (404 for anyone without access). Standard fonts: "INR" instead of "₹"; unsupported characters print as "?".
 
+## 6e. Notifications, WhatsApp & automation (Phase 6)
+
+**Tables** (migrations `20261215000002_notifications`, `…03_notifications_security`, `…04_notifications_template_name_fix`): `NotificationDelivery` (the outbox), `NotificationAttempt` (append-only attempt log), `Notification` (in-app inbox), `NotificationPreference`, `AgencyNotificationSettings`, `WhatsAppConfiguration`, `WhatsAppTemplate`, `WhatsAppMessage` — all FORCE RLS with same-agency composite FKs; `Application.deadline` added. CHECK constraints: a recipient is exactly one member **or** one lead/student; in-app is members-only; attempts within bounds; final statuses carry `completedAt`; a PROCESSING row holds a lease; links are relative; ciphertext/phone/template formats.
+
+```
+Business event (service transaction) ─┐
+Reminder scan (IST, per agency)  ─────┼─► notifyMembers / notifyClient ──► NotificationDelivery (QUEUED)
+                                      │     • channels = agency switches ∧ member prefs / client consent
+                                      │     • dedupeKey unique per (agency, channel) → no duplicates
+Runner (cron route / npm run worker) ─┴─► claim (FOR UPDATE SKIP LOCKED, 5-min lease)
+        ─► re-check (still relevant? switches, prefs, consent, contact, template) ─► provider
+        ─► SENT / SKIPPED(reason) / QUEUED(backoff) / FAILED  + NotificationAttempt
+WhatsApp webhook (HMAC-verified) ─► WhatsAppMessage + delivery status (never downgraded), STOP ⇒ consent withdrawn
+```
+
+- **Enqueue inside the business transaction** (`src/server/notifications/notify.ts`): the delivery row commits or rolls back with the change, so there are no lost or phantom notifications, and the request never waits on a provider. Dedupe keys are derived from the event (e.g. `app-status:<id>:<version>`, `task-due:<id>:<dueAt>`, `doc-expiry:<id>:<date>:<threshold>`), so retries, double clicks and repeated scans can't duplicate.
+- **Worker** (`worker.ts`, system mode): claims due rows with a lease, re-validates at send time (a completed task, cancelled follow-up, submitted application, withdrawn consent or switched-off channel ⇒ SKIPPED with a reason), sends, then finalises guarded by `lockedBy`. Retryable provider errors back off `30 s × 2^(n-1)` ±20 % (cap 6 h, 5 attempts by default); permanent errors fail at once; expired leases are recovered. Structured logs carry ids and outcome codes only — no message bodies, addresses or credentials (addresses are stored masked in `sentTo`).
+- **Providers**: in-app (`Notification` row), email (`sendEmailWithResult`, Resend with `idempotencyKey = notify-<deliveryId>`, agency-branded template, sender name/reply-to from settings), WhatsApp (`whatsapp-api.ts`: Graph API template messages only, error-code classification). WhatsApp sends require `WHATSAPP_SEND_ENABLED=true`.
+- **Reminders** (`reminders.ts`): task due/overdue (ONCE or DAILY per member preference), follow-ups (clients only for meetings), document expiry and application deadlines at configured day thresholds, missing required checklist documents every N days. Dates are computed in Asia/Kolkata. They reuse the existing follow-ups/tasks — there is no separate reminder calendar. Rule-based automation is Phase 7.
+- **WhatsApp configuration** (`whatsapp-config.ts`): token and app secret encrypted with `encryptPii` and AAD bound to the agency; verify token stored as SHA-256 and shown once; the per-agency webhook URL contains a random key. The webhook checks `X-Hub-Signature-256` with the agency's app secret, ignores other phone-number ids, stores inbound messages once, and treats opt-out keywords as a WhatsApp consent withdrawal (cancelling queued WhatsApp deliveries, audited).
+- **Access**: own notifications/preferences only (by membership); settings, WhatsApp, delivery log, retries and consent lists need `agency:settings`; WhatsApp history on a lead/student needs `whatsapp:use` and record visibility. Config changes are audited without secret values.
+
 ## 7. Security controls (Phase 1)
 
 | Control | Implementation |
@@ -264,7 +288,7 @@ Planned for later phases: nonce-based CSP (Phase 8), encrypted integration crede
 
 - **ADR-001: Auth.js Credentials + JWT cookie + DB session row.** Auth.js's Credentials provider requires the JWT strategy. A `sid` in the JWT that is validated against `Session` restores server-side revocation.
 - **ADR-002: Slug-based tenancy in the path** (`/{agencySlug}/…`) rather than subdomains. It's simpler for TLS, cookies and local development, and users can switch between agencies. Agency slugs can't shadow top-level routes because of a reserved list.
-- **ADR-003: Postgres rate limiting** until Redis arrives in Phase 6. Works on serverless with no extra infrastructure.
+- **ADR-003: Postgres rate limiting** (no Redis). Works on serverless with no extra infrastructure; revisit only if load requires it.
 - **ADR-004: `cacheComponents` disabled.** Next 16.4 enables Cache Components by default. Almost every CRM screen is per-user and per-tenant, so it would add Suspense and validation overhead for little benefit. Revisit for marketing pages.
 - **ADR-005: Server Actions return `ActionResult`** and do not redirect, except form-only actions such as email verification. The client navigates, which keeps error handling explicit.
 - **ADR-006: Nav items for unbuilt modules are shown disabled with "Soon"** instead of linking to placeholder pages. There are no fake buttons.
@@ -273,4 +297,6 @@ Planned for later phases: nonce-based CSP (Phase 8), encrypted integration crede
 - **ADR-009: Plan catalogue in code** (`src/lib/billing/catalogue.ts`), upserted by the seed, until the super-admin plan editor exists (Phase 8).
 - **ADR-011: Direct-to-bucket uploads with post-upload verification.** Files go from the browser to private storage via presigned URLs (no 1 MB Server Action limit, no app-server bandwidth, works on Vercel). Because a presigned PUT can't enforce content, the server verifies size and magic bytes before a version becomes visible. E2E runs the real S3 driver against a local S3-compatible mock.
 - **ADR-012: Finance integrity in the database, not just the app.** Immutable issued invoices, append-only payments/refunds, forward-only number series and payment bounds are enforced by triggers and CHECK constraints, so a bug or a manual query can't silently alter issued financial records.
+- **ADR-013: PostgreSQL outbox instead of Redis + BullMQ for notifications.** The roadmap planned BullMQ; we chose a Postgres table processed with `FOR UPDATE SKIP LOCKED` leases. Jobs are enqueued atomically with the business change (no dual-write between Postgres and Redis), are protected by the same RLS and backups, need no extra service, and run on serverless via a cron route or on a VM via `npm run worker`. Trade-off: polling latency (seconds to minutes) and lower throughput than Redis — ample for agency-scale volumes; the provider/queue boundary (`runDeliveryBatch`) keeps a later move to a dedicated queue contained.
+- **ADR-014: WhatsApp via the official Cloud API, templates only, off by default.** Each agency connects its own WABA; credentials are encrypted per agency; real sends need an explicit server switch (`WHATSAPP_SEND_ENABLED`); client messages need consent, and STOP replies are honoured automatically. Unofficial (web-automation) libraries are never used.
 - **ADR-010: Validation schemas must be idempotent.** Forms parse on the client and the action parses the *output* again, so "" → null transforms must also accept null. A unit test asserts `parse(parse(x))` for every form schema.

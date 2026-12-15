@@ -1,10 +1,11 @@
 import { AgencySwitcher, type SwitcherWorkspace } from "./agency-switcher";
 import { MobileNav } from "./mobile-nav";
 import { UserMenu } from "./user-menu";
+import { NotificationBell } from "@/features/notifications/components/notification-bell";
 
 /**
- * Top bar. Global search, notifications and quick-create are intentionally
- * absent until the modules behind them exist (Phases 3–6) — no dead buttons.
+ * Top bar. Notifications arrived in Phase 6; global search and quick-create
+ * are scheduled as a separate follow-up — no dead buttons.
  */
 export function Topbar(props: {
   agencySlug: string;
@@ -19,6 +20,7 @@ export function Topbar(props: {
       <MobileNav agencySlug={props.agencySlug} agencyName={props.agencyName} permissions={props.permissions} />
       <AgencySwitcher current={props.agencySlug} workspaces={props.workspaces} />
       <div className="ml-auto flex items-center gap-2">
+        <NotificationBell agencySlug={props.agencySlug} />
         <UserMenu user={props.user} roleLabel={props.roleLabel} />
       </div>
     </header>

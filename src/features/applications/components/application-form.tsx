@@ -51,6 +51,7 @@ export function ApplicationForm({
       courseId: "",
       intake: "",
       externalRef: "",
+      deadline: "",
       assignedMembershipId: "",
       ...defaults,
     } as ApplicationCreateInput,
@@ -65,8 +66,8 @@ export function ApplicationForm({
       const courseFits = universities.find((u) => u.id === parsed.universityId)?.courses.some((c) => c.id === parsed.courseId);
       const values = { ...parsed, courseId: courseFits ? parsed.courseId : null };
       if (editing) {
-        const { visaType, country, universityId, courseId, intake, externalRef } = values;
-        return updateApplicationAction(agencySlug, { applicationId, visaType, country, universityId, courseId, intake, externalRef });
+        const { visaType, country, universityId, courseId, intake, externalRef, deadline } = values;
+        return updateApplicationAction(agencySlug, { applicationId, visaType, country, universityId, courseId, intake, externalRef, deadline });
       }
       return createApplicationAction(agencySlug, values);
     },
@@ -141,6 +142,9 @@ export function ApplicationForm({
         </FormField>
         <FormField id="app-ref" label="Application number" optional error={errors.externalRef?.message} hint="University, portal or embassy reference">
           <Input id="app-ref" className="h-9" maxLength={80} aria-invalid={!!errors.externalRef} aria-describedby={describedBy("app-ref", errors.externalRef?.message, true)} {...form.register("externalRef")} />
+        </FormField>
+        <FormField id="app-deadline" label="Submission deadline" optional error={errors.deadline?.message} hint="Reminders go to the team before this date">
+          <Input id="app-deadline" type="date" className="h-9" aria-invalid={!!errors.deadline} aria-describedby={describedBy("app-deadline", errors.deadline?.message, true)} {...form.register("deadline")} />
         </FormField>
         {!editing && canAssign && assignees?.length ? (
           <SelectField

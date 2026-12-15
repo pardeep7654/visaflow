@@ -1,4 +1,5 @@
 import "server-only";
+import { notifyClient } from "@/server/notifications/notify";
 import { OPEN_INVOICE_STATUSES } from "@/lib/finance/constants";
 import { computeInvoice, fiscalYearOf, formatDocumentNumber, gstTypeFor, rateToDecimal } from "@/lib/finance/gst";
 import { fromPaise, toPaise } from "@/lib/finance/money";
@@ -302,6 +303,7 @@ export async function issueInvoice(ctx: TenantContext, input: { invoiceId: strin
     const data = { invoiceId: invoice.id, number, total: fromPaise(totals.total) };
     await recordActivity(tx, { agencyId: ctx.agencyId, studentId: invoice.studentId, applicationId: invoice.applicationId, type: "INVOICE_ISSUED", actorUserId: ctx.userId, data });
     await recordAudit({ action: "invoice.issued", entityType: "Invoice", entityId: invoice.id, agencyId: ctx.agencyId, actorUserId: ctx.userId, metadata: { ...data, gstType, taxMode: settings.taxMode }, ...meta }, tx);
+    await notifyClient(tx, { agencyId: ctx.agencyId, type: "client.invoice_issued", target: { studentId: invoice.studentId }, payload: { invoiceId: invoice.id, number, total: fromPaise(totals.total), dueDate }, dedupeKey: `invoice-issued:${invoice.id}` });
     return { invoiceId: invoice.id, number };
   });
 }

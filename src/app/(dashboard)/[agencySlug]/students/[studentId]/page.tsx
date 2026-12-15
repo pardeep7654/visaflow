@@ -30,10 +30,12 @@ import { getStudentDetail } from "@/server/services/student.service";
 import { listStudentApplications } from "@/server/services/application.service";
 import { listStudentDocuments } from "@/server/services/document.service";
 import { VISA_TYPE_LABELS } from "@/lib/leads/constants";
+import { WhatsAppHistory } from "@/features/notifications/components/whatsapp-history";
+import { listClientWhatsAppMessages } from "@/server/notifications/service";
 
 export const metadata: Metadata = { title: "Student" };
 
-const TABS = ["profile", "academics", "passport", "applications", "documents", "fees", "follow-ups", "notes", "timeline", "consent"] as const;
+const TABS = ["profile", "academics", "passport", "applications", "documents", "fees", "follow-ups", "notes", "timeline", "consent", "whatsapp"] as const;
 const dateFmt = new Intl.DateTimeFormat("en-IN", { day: "numeric", month: "short", year: "numeric", timeZone: "Asia/Kolkata" });
 const day = (d: Date | null) => (d ? d.toISOString().slice(0, 10) : "");
 
@@ -122,6 +124,7 @@ export default async function StudentPage({ params, searchParams }: PageProps<"/
           { key: "notes", label: "Notes", href: `${base}?tab=notes` },
           { key: "timeline", label: "Timeline", href: `${base}?tab=timeline` },
           { key: "consent", label: "Consent", href: `${base}?tab=consent` },
+          ...(can(ctx, "whatsapp:use") ? [{ key: "whatsapp", label: "WhatsApp", href: `${base}?tab=whatsapp` }] : []),
         ]}
       />
 
@@ -362,6 +365,8 @@ export default async function StudentPage({ params, searchParams }: PageProps<"/
           }))}
         />
       ) : null}
+
+      {tab === "whatsapp" && can(ctx, "whatsapp:use") ? <WhatsAppHistory messages={(await listClientWhatsAppMessages(ctx, { studentId: student.id })) ?? []} /> : null}
 
       {tab === "timeline" ? <Timeline entries={await getTimeline(ctx, { studentId: student.id })} memberNames={await getMembershipNames(ctx)} /> : null}
 

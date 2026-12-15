@@ -1,4 +1,5 @@
 import "server-only";
+import { actorName, notifyMembers } from "@/server/notifications/notify";
 import { AppError, ForbiddenError } from "@/lib/errors";
 import { LEAD_STATUS_LABELS, LEAD_STATUSES, PAGE_SIZE, canTransition } from "@/lib/leads/constants";
 import { resolvePermissions, type Permission } from "@/lib/permissions";
@@ -390,6 +391,9 @@ export async function assignLead(
     const data = { fromMembershipId: lead.assignedMembershipId, toMembershipId: targetAssignee, fromBranchId: lead.branchId, toBranchId: targetBranch };
     await recordActivity(tx, { agencyId: ctx.agencyId, leadId: lead.id, type: "LEAD_ASSIGNED", actorUserId: ctx.userId, data });
     await recordAudit({ action: "lead.assigned", entityType: "Lead", entityId: lead.id, agencyId: ctx.agencyId, actorUserId: ctx.userId, metadata: data, ...meta }, tx);
+    if (targetAssignee && targetAssignee !== lead.assignedMembershipId) {
+      await notifyMembers(tx, { agencyId: ctx.agencyId, type: "lead.assigned", membershipIds: [targetAssignee], excludeMembershipId: ctx.membershipId, payload: { leadId: lead.id, name: lead.fullName, assignedBy: await actorName(tx, ctx.userId) }, dedupeKey: `lead-assigned:${lead.id}:${targetAssignee}:${Date.now()}` });
+    }
   });
 }
 

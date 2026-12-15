@@ -1,4 +1,5 @@
 import "server-only";
+import { notifyClient } from "@/server/notifications/notify";
 import { AppError } from "@/lib/errors";
 import { isUniqueViolation } from "@/lib/db-errors";
 import { CONVERTIBLE_STATUSES, LEAD_STATUS_LABELS } from "@/lib/leads/constants";
@@ -125,6 +126,7 @@ export async function convertLead(
         },
         tx,
       );
+      await notifyClient(tx, { agencyId: ctx.agencyId, type: "client.welcome", target: { studentId: student.id }, payload: { studentId: student.id }, dedupeKey: `welcome:${student.id}` });
       return { studentId: student.id, referenceNo: student.referenceNo };
     });
   } catch (err) {

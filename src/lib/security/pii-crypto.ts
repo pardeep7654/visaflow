@@ -73,6 +73,10 @@ export function decryptPii(ciphertext: string, associatedData: string): string {
   return Buffer.concat([decipher.update(Buffer.from(m[4]!, "base64url")), decipher.final()]).toString("utf8");
 }
 
+/** Associated data for an agency's WhatsApp Cloud API access token / app secret (Phase 6). */
+export const whatsappTokenAad = (agencyId: string) => `whatsapp-token:${agencyId}`;
+export const whatsappSecretAad = (agencyId: string) => `whatsapp-app-secret:${agencyId}`;
+
 /** Associated data used for passport numbers. */
 export function passportAad(agencyId: string, studentId: string): string {
   return `passport:${agencyId}:${studentId}`;

@@ -73,6 +73,13 @@ export type AuditAction =
   | "expense.recorded"
   | "expense.updated"
   | "expense.deleted"
+  | "notifications.settings_updated"
+  | "notifications.whatsapp_config_saved"
+  | "notifications.whatsapp_template_saved"
+  | "notifications.whatsapp_template_deleted"
+  | "notifications.delivery_retried"
+  | "notifications.delivery_cancelled"
+  | "notifications.whatsapp_opt_out"
   | "consent.withdrawn";
 
 export type AuditEntry = {

@@ -41,13 +41,16 @@ cp .env.example .env
 | `APP_URL` | yes | Public base URL used in email links |
 | `RESEND_API_KEY` | production | Without it in development, emails are printed to the server console |
 | `EMAIL_FROM` | production | A sender on a domain verified in Resend |
-| `PII_ENCRYPTION_KEY` | yes (prod) | Encrypts passport numbers. See "PII encryption key" below |
+| `PII_ENCRYPTION_KEY` | yes (prod) | Encrypts passport numbers and WhatsApp credentials. See "PII encryption key" below |
 | `PII_ENCRYPTION_PREVIOUS_KEYS` | rotation only | Old keys, decrypt-only |
 | `SEED_DEMO` | no | `true` creates a demo agency (never in production) |
 | `STORAGE_DRIVER` | yes (prod: `s3`) | `local` for development (refused in production) or `s3`. See "Document storage" below |
 | `STORAGE_LOCAL_DIR` | no | Local driver folder; default `<OS temp>/visaflow-storage`. Keep it outside the project |
 | `S3_BUCKET`, `S3_REGION`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY` | with `s3` | Private bucket and an access key limited to it |
 | `S3_ENDPOINT`, `S3_FORCE_PATH_STYLE` | R2 / MinIO | Endpoint for S3-compatible services; empty for AWS |
+| `CRON_SECRET` | with cron | Bearer secret (≥ 16 chars) for `/api/cron/notifications`; empty disables the endpoint. Not needed with `npm run worker` |
+| `WHATSAPP_SEND_ENABLED` | no | `true` allows real WhatsApp sends; default `false` (deliveries are skipped). See "Notifications, reminders & WhatsApp" |
+| `WHATSAPP_API_BASE_URL`, `WHATSAPP_API_VERSION` | no | Default `https://graph.facebook.com` and `v21.0` |
 
 ## 4. Migrate and seed
 
@@ -78,6 +81,7 @@ npm run test:e2e      # first time: npx playwright install chromium
 - Email goes through the real Resend SDK, pointed (via `RESEND_BASE_URL`) at a local mock of the Resend API on port 3199 (`tests/e2e/mock-email-server.ts`). Messages and all Playwright output (traces, screenshots) go to `<OS temp>/visaflow-e2e/`. E2E exercises the same email code path as production.
 - Documents use the real S3 driver against a local S3-compatible mock on port 3198 (`tests/e2e/mock-s3-server.ts`): the browser uploads directly with presigned URLs, exactly as in production. Integration tests use the local driver (files under `<OS temp>/visaflow-storage-test`) and one test runs the S3 driver against the same mock.
 - Keep the computer awake during a run: if Windows enters sleep or Modern Standby, the browser and network are suspended and tests fail with timeouts or `ERR_NETWORK_IO_SUSPENDED`.
+- WhatsApp uses the real Cloud API adapter against a local mock of the Graph API on port 3197 (`tests/e2e/mock-whatsapp-server.ts`, port 3197 must be free); notifications are processed by calling `/api/cron/notifications` with the E2E `CRON_SECRET`. Integration tests inject a mock `fetch`. No test ever sends real email or WhatsApp messages.
 - If `npx playwright install chromium` can't download (slow or blocked network), use an installed browser instead: `E2E_BROWSER_CHANNEL=chrome npm run test:e2e` (or `msedge`).
 
 ## Deployment (Vercel + managed Postgres)
@@ -88,7 +92,42 @@ npm run test:e2e      # first time: npx playwright install chromium
 4. Run `npm run db:seed` against production to create or update the plan catalogue. It's idempotent. Prices and limits are set to `src/lib/billing/catalogue.ts`, overwriting manual edits; Razorpay plan ids are left untouched.
 5. Verify `GET /api/health` returns `{"status":"ok"}`.
 
-The Redis worker service (BullMQ) is introduced in Phase 6.
+Background jobs (notifications and reminders) need no extra infrastructure — see "Notifications, reminders & WhatsApp" below for the cron or worker setup.
+
+## Notifications, reminders & WhatsApp (Phase 6)
+
+Business events (task assigned, application status changed, invoice issued, …) and the reminder scan write **delivery rows** to PostgreSQL in the same transaction as the business change. A background runner sends them (in-app, email via Resend, WhatsApp via the Cloud API) with retries and exponential backoff (30 s doubling, capped at 6 h, 5 attempts). Nothing is sent inside a user's request, so a slow or failing provider never blocks the CRM.
+
+**Run the background processor — pick one:**
+
+- **Cron (serverless, e.g. Vercel):** set `CRON_SECRET` (≥ 16 chars) and call `POST /api/cron/notifications` with `Authorization: Bearer <CRON_SECRET>` every 1–5 minutes. Each call runs the reminder scan and processes due deliveries for up to ~50 s. Vercel Cron sends this header automatically when `CRON_SECRET` is set; add to `vercel.json`:
+  ```json
+  { "crons": [{ "path": "/api/cron/notifications", "schedule": "*/5 * * * *" }] }
+  ```
+  (Vercel Hobby only allows daily crons — use an external scheduler such as cron-job.org or GitHub Actions on that plan.)
+- **Long-running worker (VM / container):** `npm run worker` — processes deliveries every 10 s and scans reminders every 5 min; stops cleanly on SIGINT/SIGTERM. Run it under a process manager (systemd, pm2). Several workers can run at once (rows are claimed with `FOR UPDATE SKIP LOCKED`).
+
+Without either, notifications stay queued (visible in Settings → Delivery log) and are sent once a runner starts. In development, run `npm run worker` in a second terminal.
+
+**Agency settings** (owner/admin, Settings → Notifications): team channels, client email/WhatsApp, reminder timings (task and follow-up lead time, document-expiry and application-deadline thresholds in days, missing-document interval), email sender name and reply-to. Each member chooses channels per category under **Notifications → Preferences**. Reminders use Asia/Kolkata dates and are never sent twice for the same event/threshold; a reminder is re-checked just before sending and skipped if the task was completed, the follow-up cancelled, the application submitted, etc.
+
+**Clients** only receive messages when the agency enabled the client channel **and** the client has an active consent record of that type (Lead/Student → Consent tab). Replying **STOP** (also "unsubscribe", "opt out", "band karo", …) on WhatsApp withdraws WhatsApp consent automatically and cancels queued WhatsApp messages.
+
+### Connecting the WhatsApp Business Platform (Cloud API)
+
+VisaFlow uses only Meta's official Cloud API — no unofficial automation. Each agency connects its own number:
+
+1. **Meta Business account** — at business.facebook.com, complete business verification (needed for higher messaging limits and a display name).
+2. **Meta app** — at developers.facebook.com → My Apps → Create app → type **Business** → add the **WhatsApp** product. Note the **App secret** (App settings → Basic).
+3. **Phone number** — WhatsApp → API Setup: add and verify the agency's number (it must not be active on the WhatsApp or WhatsApp Business *app*). Note the **Phone number ID** and **WhatsApp Business Account ID**.
+4. **Permanent access token** — Business settings → Users → System users → Add (Admin) → Assign assets: the app and the WhatsApp account (full control) → Generate token with `whatsapp_business_messaging` and `whatsapp_business_management`, no expiry. (The 24-hour token on the API Setup page is for testing only.)
+5. **VisaFlow** — Settings → WhatsApp: enter the Phone number ID, WABA ID, access token and app secret, tick **Enabled**, and save. Copy the **verify token** shown once (it is stored only as a hash; tick "Generate a new webhook verify token" to replace it) and the **Webhook URL**.
+6. **Webhook** — Meta app → WhatsApp → Configuration → Webhook → Edit: paste the Webhook URL and verify token → Verify and save; then **subscribe to the `messages` field**. VisaFlow shows "Verified by Meta" and the time of the last event. Every POST is checked against the `X-Hub-Signature-256` signature made with your app secret.
+7. **Templates** — WhatsApp Manager → Message templates: create **Utility** templates (business-initiated messages must use approved templates) and wait for approval. Example *application_update* (English): `Hello {{1}}, your application {{2}} is now: {{3}}. Your counsellor will contact you with the next steps.`
+8. **Map templates** — Settings → WhatsApp → Map a template: choose what it's used for, the exact template name and language, and the VisaFlow variables in the order of `{{1}}, {{2}}, …` (e.g. `client_name, reference, status`). Unmapped purposes are simply not sent on WhatsApp.
+9. **Turn it on** — Settings → Notifications: enable WhatsApp and "WhatsApp clients". On the server, set `WHATSAPP_SEND_ENABLED=true` — until then every WhatsApp delivery is skipped with "sending disabled" (safe for staging).
+
+Credentials are encrypted with `PII_ENCRYPTION_KEY` (AES-256-GCM, bound to the agency) and never displayed again — only the token's last 4 characters. `scripts/rotate-pii-key.ts` re-encrypts them during a key rotation. Failed and skipped deliveries, retries, webhook status and consent/opt-out records are in Settings → **Delivery log** (admins can retry failed messages or cancel queued ones). Meta's own rules still apply: messaging tiers/limits, template quality ratings, and the 24-hour customer-service window for free-form replies (VisaFlow only sends templates).
 
 ## Finance setup (Phase 5)
 
@@ -118,13 +157,13 @@ Client documents (passports, transcripts, bank statements…) live in a **privat
 
 **Quota:** each plan's storage limit (`maxStorageMb`) counts completed files plus uploads started in the last hour. Deleted documents are soft-deleted and still count until purged (they stay recoverable and in the audit trail).
 
-**Abandoned uploads:** uploads that were started but never completed are removed by `npm run storage:purge-abandoned` (default: older than 24 h; `-- --hours=48` to change). Run it daily (cron / scheduled task) until background jobs arrive in Phase 6.
+**Abandoned uploads:** uploads that were started but never completed are removed by `npm run storage:purge-abandoned` (default: older than 24 h; `-- --hours=48` to change). Run it daily (cron / scheduled task); it is not yet part of the Phase 6 notification runner.
 
 **Not yet:** virus scanning of uploads is planned for the Phase 8 security audit. Until then only the file-type and size checks above apply — staff should open files from unknown senders with care.
 
 ## PII encryption key: setup & rotation
 
-Passport numbers are encrypted in the application (AES-256-GCM) before they reach the database. The key comes **only** from the environment.
+Passport numbers and each agency's WhatsApp Cloud API credentials (access token, app secret) are encrypted in the application (AES-256-GCM) before they reach the database. The key comes **only** from the environment.
 
 **Setup (every environment):**
 
@@ -145,7 +184,8 @@ Set the output as `PII_ENCRYPTION_KEY` (format `v<version>:<base64 32-byte key>`
    npx tsx scripts/rotate-pii-key.ts --dry-run   # how many records use an old key
    npx tsx scripts/rotate-pii-key.ts             # re-encrypt to the current key
    ```
-4. When the dry run reports 0, remove the old key from `PII_ENCRYPTION_PREVIOUS_KEYS` and deploy.
+   The script covers passports and WhatsApp credentials.
+4. When the dry run reports 0 for both, remove the old key from `PII_ENCRYPTION_PREVIOUS_KEYS` and deploy.
 
 If the script reports failures, those rows were left untouched (it reports ids only). Usually this means an old key is missing from `PII_ENCRYPTION_PREVIOUS_KEYS`.
 

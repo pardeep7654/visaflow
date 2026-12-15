@@ -136,6 +136,7 @@ export default async function ApplicationPage({ params, searchParams }: PageProp
                   {a.course ? `${a.course.name}${a.course.level ? ` (${EDUCATION_LEVEL_LABELS[a.course.level]})` : ""}` : null}
                 </Detail>
                 <Detail label="Application number">{a.externalRef}</Detail>
+                <Detail label="Submission deadline">{a.deadline ? new Intl.DateTimeFormat("en-IN", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" }).format(a.deadline) : null}</Detail>
                 <Detail label="Submitted">{a.submittedAt ? dateFmt.format(a.submittedAt) : null}</Detail>
                 <Detail label="Decision">{a.decidedAt ? dateFmt.format(a.decidedAt) : null}</Detail>
                 <Detail label="Created">{`${dateFmt.format(a.createdAt)} by ${a.createdBy.name}`}</Detail>

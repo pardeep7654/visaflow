@@ -1,4 +1,5 @@
 import "server-only";
+import { actorName, CLIENT_VISIBLE_APPLICATION_STATUSES, notifyClient, notifyMembers } from "@/server/notifications/notify";
 import {
   APPLICATION_STATUS_LABELS,
   APPLICATION_STATUSES,
@@ -288,7 +289,7 @@ async function copyChecklistTemplate(tx: Tx, agencyId: string, app: { id: string
 
 export async function createApplication(
   ctx: TenantContext,
-  input: { studentId: string; assignedMembershipId: string | null; visaType: VisaType; country: string; universityId: string | null; courseId: string | null; intake: string | null; externalRef: string | null },
+  input: { studentId: string; assignedMembershipId: string | null; visaType: VisaType; country: string; universityId: string | null; courseId: string | null; intake: string | null; externalRef: string | null; deadline?: string | null },
   meta: RequestMeta,
 ) {
   requirePermission(ctx, "applications:manage");
@@ -319,6 +320,7 @@ export async function createApplication(
         courseId: input.courseId,
         intake: input.intake,
         externalRef: input.externalRef,
+        deadline: input.deadline ? new Date(`${input.deadline}T00:00:00Z`) : null,
         assignedMembershipId: assignee,
         createdByUserId: ctx.userId,
       },
@@ -335,7 +337,7 @@ export async function createApplication(
 
 export async function updateApplication(
   ctx: TenantContext,
-  input: { applicationId: string; visaType: VisaType; country: string; universityId: string | null; courseId: string | null; intake: string | null; externalRef: string | null },
+  input: { applicationId: string; visaType: VisaType; country: string; universityId: string | null; courseId: string | null; intake: string | null; externalRef: string | null; deadline?: string | null },
 ) {
   requirePermission(ctx, "applications:manage");
   await withTenant(ctx.agencyId, async (tx) => {
@@ -345,10 +347,13 @@ export async function updateApplication(
       throw new AppError("An application with an offer must stay a study application.", "INVALID_VISA_TYPE", { visaType: "Must be Study" });
     }
     await assertCatalogueChoice(tx, ctx.agencyId, input, app);
-    const { applicationId, ...next } = input;
-    const changed = (Object.keys(next) as (keyof typeof next)[]).filter((k) => (app[k] ?? null) !== (next[k] ?? null));
+    const { applicationId, deadline, ...rest } = input;
+    const changed: string[] = (Object.keys(rest) as (keyof typeof rest)[]).filter((k) => (app[k] ?? null) !== (rest[k] ?? null));
+    const currentDeadline = app.deadline ? app.deadline.toISOString().slice(0, 10) : null;
+    const nextDeadline = deadline === undefined ? currentDeadline : deadline;
+    if (nextDeadline !== currentDeadline) changed.push("deadline");
     if (!changed.length) return;
-    await tx.application.update({ where: { id: applicationId }, data: next });
+    await tx.application.update({ where: { id: applicationId }, data: { ...rest, deadline: nextDeadline ? new Date(`${nextDeadline}T00:00:00Z`) : null } });
     await recordActivity(tx, { agencyId: ctx.agencyId, studentId: app.studentId, applicationId, type: "APPLICATION_UPDATED", actorUserId: ctx.userId, data: { fields: changed } });
   });
 }
@@ -417,6 +422,12 @@ export async function changeApplicationStatus(
     const activity = { from: app.status, to: input.status, ...(input.reason ? { reason: input.reason } : {}) };
     await recordActivity(tx, { agencyId: ctx.agencyId, studentId: app.studentId, applicationId: app.id, type: "APPLICATION_STATUS_CHANGED", actorUserId: ctx.userId, data: activity });
     await recordAudit({ action: "application.status_changed", entityType: "Application", entityId: app.id, agencyId: ctx.agencyId, actorUserId: ctx.userId, metadata: { from: app.status, to: input.status }, ...meta }, tx);
+    const event = { applicationId: app.id, referenceNo: app.referenceNo, studentName: app.student.fullName, from: app.status, to: input.status, country: app.country, changedBy: await actorName(tx, ctx.userId) };
+    const key = `app-status:${app.id}:${input.expectedVersion + 1}`;
+    await notifyMembers(tx, { agencyId: ctx.agencyId, type: "application.status_changed", membershipIds: [app.assignedMembershipId, app.student.assignedMembershipId], excludeMembershipId: ctx.membershipId, payload: event, dedupeKey: key });
+    if ((CLIENT_VISIBLE_APPLICATION_STATUSES as readonly string[]).includes(input.status)) {
+      await notifyClient(tx, { agencyId: ctx.agencyId, type: "client.application_status", target: { studentId: app.studentId }, payload: event, dedupeKey: key });
+    }
   });
 }
 

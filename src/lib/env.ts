@@ -21,6 +21,14 @@ const envSchema = z.object({
   S3_ACCESS_KEY_ID: z.string().optional().default(""),
   S3_SECRET_ACCESS_KEY: z.string().optional().default(""),
   S3_FORCE_PATH_STYLE: z.enum(["true", "false"]).optional().default("false"),
+  // Notifications (Phase 6)
+  /** Bearer secret for GET/POST /api/cron/notifications (serverless schedulers). */
+  CRON_SECRET: z.string().optional().default(""),
+  /** Meta Graph API host and version for the WhatsApp Cloud API. */
+  WHATSAPP_API_BASE_URL: z.url().default("https://graph.facebook.com"),
+  WHATSAPP_API_VERSION: z.string().regex(/^v\d+\.\d+$/).default("v21.0"),
+  /** Platform kill-switch: real WhatsApp sends happen ONLY when "true". */
+  WHATSAPP_SEND_ENABLED: z.enum(["true", "false"]).optional().default("false"),
 });
 
 export type ServerEnv = z.infer<typeof envSchema>;

@@ -1,4 +1,5 @@
 import "server-only";
+import { actorName, notifyMembers } from "@/server/notifications/notify";
 import { OPEN_TASK_STATUSES, TASK_STATUS_LABELS, TASK_TRANSITIONS } from "@/lib/finance/constants";
 import { AppError } from "@/lib/errors";
 import { PAGE_SIZE } from "@/lib/leads/constants";
@@ -105,6 +106,14 @@ export async function createTask(ctx: TenantContext, input: TaskWrite) {
     if (target.leadId || target.studentId) {
       await recordActivity(tx, { agencyId: ctx.agencyId, leadId: target.leadId, studentId: target.studentId, applicationId: target.applicationId, type: "TASK_CREATED", actorUserId: ctx.userId, data: { taskId: task.id, title: input.title, assigneeMembershipId: assignee } });
     }
+    await notifyMembers(tx, {
+      agencyId: ctx.agencyId,
+      type: "task.assigned",
+      membershipIds: [assignee],
+      excludeMembershipId: ctx.membershipId,
+      payload: { taskId: task.id, title: input.title, dueAt: input.dueAt ? new Date(input.dueAt).toISOString() : null, assignedBy: await actorName(tx, ctx.userId) },
+      dedupeKey: `task-assigned:${task.id}:${assignee}`,
+    });
     return task;
   });
 }
@@ -125,6 +134,16 @@ export async function updateTask(ctx: TenantContext, taskId: string, input: Pick
       where: { id: task.id },
       data: { title: input.title, description: input.description, priority: input.priority, dueAt: input.dueAt ? new Date(input.dueAt) : null, assignedMembershipId: assignee },
     });
+    if (assignee && assignee !== task.assignedMembershipId) {
+      await notifyMembers(tx, {
+        agencyId: ctx.agencyId,
+        type: "task.assigned",
+        membershipIds: [assignee],
+        excludeMembershipId: ctx.membershipId,
+        payload: { taskId: task.id, title: input.title, dueAt: input.dueAt ? new Date(input.dueAt).toISOString() : null, assignedBy: await actorName(tx, ctx.userId) },
+        dedupeKey: `task-assigned:${task.id}:${assignee}:${Date.now()}`,
+      });
+    }
   });
 }
 
