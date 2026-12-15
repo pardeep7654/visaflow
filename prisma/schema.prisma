@@ -148,6 +148,16 @@ model User {
   documentsReviewed   Document[]                 @relation("DocumentReviewedBy")
   documentsDeleted    Document[]                 @relation("DocumentDeletedBy")
   documentVersions    DocumentVersion[]          @relation("DocumentVersionUploadedBy")
+  tasksCreated        Task[]                     @relation("TaskCreatedBy")
+  tasksCompleted      Task[]                     @relation("TaskCompletedBy")
+  invoicesCreated     Invoice[]                  @relation("InvoiceCreatedBy")
+  invoicesIssued      Invoice[]                  @relation("InvoiceIssuedBy")
+  invoicesVoided      Invoice[]                  @relation("InvoiceVoidedBy")
+  paymentsRecorded    Payment[]                  @relation("PaymentRecordedBy")
+  refundsRecorded     Refund[]                   @relation("RefundRecordedBy")
+  expensesRecorded    Expense[]                  @relation("ExpenseRecordedBy")
+  expensesDeleted     Expense[]                  @relation("ExpenseDeletedBy")
+  financeConfirmed    FinanceSettings[]          @relation("FinanceTaxSetupConfirmedBy")
 
   @@index([status])
 }
@@ -252,6 +262,16 @@ model Agency {
   appChecklistItems ApplicationChecklistItem[]
   documents         Document[]
   documentVersions  DocumentVersion[]
+  tasks             Task[]
+  financeSettings   FinanceSettings?
+  billableServices  BillableService[]
+  invoices          Invoice[]
+  invoiceItems      InvoiceItem[]
+  instalments       InvoiceInstalment[]
+  payments          Payment[]
+  refunds           Refund[]
+  expenses          Expense[]
+  sequences         DocumentSequence[]
 
   @@index([status])
 }
@@ -296,6 +316,9 @@ model Branch {
   leadAssignmentsTo   LeadAssignment[] @relation("LeadAssignmentToBranch")
   followUps           FollowUp[]       @relation("FollowUpBranch")
   students            Student[]        @relation("StudentBranch")
+  tasks               Task[]           @relation("TaskBranch")
+  invoices            Invoice[]        @relation("InvoiceBranch")
+  expenses            Expense[]        @relation("ExpenseBranch")
   // Composite FK: the manager must be a membership of the SAME agency.
   manager             Membership?      @relation("BranchManager", fields: [agencyId, managerMembershipId], references: [agencyId, id], onDelete: Restrict)
 
@@ -339,6 +362,8 @@ model Membership {
   assignedStudents    Student[]        @relation("StudentAssignee")
   convertedStudents   Student[]        @relation("StudentConvertedFor")
   assignedApps        Application[]    @relation("ApplicationAssignee")
+  assignedTasks       Task[]           @relation("TaskAssignee")
+  paymentsCredited    Payment[]        @relation("PaymentCounsellor")
 
   @@unique([agencyId, userId])
   @@unique([agencyId, id])
@@ -664,6 +689,12 @@ enum ActivityType {
   DOCUMENT_REJECTED
   DOCUMENT_DELETED
   DOCUMENT_UPDATED
+  TASK_CREATED
+  TASK_COMPLETED
+  INVOICE_ISSUED
+  INVOICE_VOIDED
+  PAYMENT_RECORDED
+  REFUND_RECORDED
 }
 
 model LeadSource {
@@ -734,6 +765,7 @@ model Lead {
   activities    ActivityLog[]
   consents      ConsentRecord[]
   student       Student?
+  tasks         Task[]
 
   @@unique([agencyId, id])
   @@index([agencyId, status])
@@ -871,6 +903,8 @@ model Student {
   consents     ConsentRecord[]
   applications Application[]
   documents    Document[]
+  tasks        Task[]
+  invoices     Invoice[]
 
   @@unique([agencyId, id])
   /// One student per lead (prevents double conversion at the database level).
@@ -1170,6 +1204,8 @@ model Application {
   documents      Document[]
   notes          Note[]                     @relation("ApplicationNotes")
   activities     ActivityLog[]              @relation("ApplicationActivities")
+  tasks          Task[]                     @relation("ApplicationTasks")
+  invoices       Invoice[]                  @relation("ApplicationInvoices")
 
   @@unique([agencyId, id])
   /// Target of same-student composite FKs (notes, activity, documents, checklist).
@@ -1328,4 +1364,377 @@ model DocumentVersion {
   @@unique([agencyId, id])
   @@unique([agencyId, documentId, versionNumber])
   @@index([agencyId, state, createdAt])
+}
+
+// =============================================================================
+// Phase 5 — tasks, finance & reports
+// =============================================================================
+// Money: Decimal(12,2) in the database; all arithmetic in integer paise
+// (src/lib/finance/money.ts). Issued invoices, payments and refunds are
+// protected by database triggers (immutable / append-only).
+
+enum TaskStatus {
+  OPEN
+  IN_PROGRESS
+  DONE
+  CANCELLED
+}
+
+enum TaskPriority {
+  LOW
+  MEDIUM
+  HIGH
+  URGENT
+}
+
+/// The agency's GST position. Set EXPLICITLY in finance settings (never
+/// inferred from a missing GSTIN) and confirmed as reviewed by an accountant.
+enum TaxMode {
+  GST_REGISTERED
+  NOT_REGISTERED
+}
+
+/// How GST was applied on an invoice (snapshot at issue).
+enum GstType {
+  INTRA_STATE
+  INTER_STATE
+  NONE
+}
+
+enum InvoiceStatus {
+  DRAFT
+  ISSUED
+  PARTIALLY_PAID
+  PAID
+  VOID
+}
+
+enum InstalmentStatus {
+  PENDING
+  PARTIALLY_PAID
+  PAID
+}
+
+enum PaymentMethod {
+  CASH
+  UPI
+  BANK_TRANSFER
+  CARD
+  CHEQUE
+  OTHER
+}
+
+enum SequenceKind {
+  INVOICE
+  RECEIPT
+  REFUND
+}
+
+enum ExpenseCategory {
+  RENT
+  SALARIES
+  MARKETING
+  UTILITIES
+  TRAVEL
+  OFFICE_SUPPLIES
+  SOFTWARE
+  PROFESSIONAL_FEES
+  TAXES_AND_FEES
+  OTHER
+}
+
+/// Work item assignable to a team member, optionally linked to ONE lead,
+/// student or application (application tasks also carry the studentId).
+model Task {
+  id                   String       @id @default(uuid(7)) @db.Uuid
+  agencyId             String       @db.Uuid
+  branchId             String       @db.Uuid
+  title                String
+  description          String?
+  priority             TaskPriority @default(MEDIUM)
+  status               TaskStatus   @default(OPEN)
+  dueAt                DateTime?
+  assignedMembershipId String?      @db.Uuid
+  leadId               String?      @db.Uuid
+  studentId            String?      @db.Uuid
+  applicationId        String?      @db.Uuid
+  completedAt          DateTime?
+  completedByUserId    String?      @db.Uuid
+  completionNote       String?
+  createdByUserId      String       @db.Uuid
+  createdAt            DateTime     @default(now())
+  updatedAt            DateTime     @updatedAt
+
+  agency      Agency       @relation(fields: [agencyId], references: [id], onDelete: Restrict)
+  branch      Branch       @relation("TaskBranch", fields: [agencyId, branchId], references: [agencyId, id], onDelete: Restrict)
+  assignee    Membership?  @relation("TaskAssignee", fields: [agencyId, assignedMembershipId], references: [agencyId, id], onDelete: Restrict)
+  lead        Lead?        @relation(fields: [agencyId, leadId], references: [agencyId, id], onDelete: Restrict)
+  student     Student?     @relation(fields: [agencyId, studentId], references: [agencyId, id], onDelete: Restrict)
+  application Application? @relation("ApplicationTasks", fields: [agencyId, studentId, applicationId], references: [agencyId, studentId, id], onDelete: Restrict)
+  createdBy   User         @relation("TaskCreatedBy", fields: [createdByUserId], references: [id], onDelete: Restrict)
+  completedBy User?        @relation("TaskCompletedBy", fields: [completedByUserId], references: [id], onDelete: Restrict)
+
+  @@unique([agencyId, id])
+  @@index([agencyId, status, dueAt])
+  @@index([agencyId, assignedMembershipId, status, dueAt])
+  @@index([agencyId, branchId, status])
+  @@index([agencyId, createdByUserId])
+  @@index([agencyId, leadId])
+  @@index([agencyId, studentId])
+}
+
+/// Per-agency finance configuration. Invoices can't be issued until the tax
+/// setup is saved AND confirmed as reviewed by the agency's accountant.
+model FinanceSettings {
+  agencyId                  String   @id @db.Uuid
+  taxMode                   TaxMode
+  /// Heading printed on invoices, e.g. "Tax Invoice" or "Bill of Supply" —
+  /// chosen by the agency on its accountant's advice.
+  documentTitle             String
+  invoicePrefix             String   @default("INV")
+  receiptPrefix             String   @default("RCPT")
+  refundPrefix              String   @default("RFND")
+  paymentTermsDays          Int      @default(7)
+  bankDetails               String?
+  upiId                     String?
+  /// Declaration / footer printed on every invoice.
+  footerNote                String?
+  taxSetupConfirmedAt       DateTime
+  taxSetupConfirmedByUserId String   @db.Uuid
+  createdAt                 DateTime @default(now())
+  updatedAt                 DateTime @updatedAt
+
+  agency      Agency @relation(fields: [agencyId], references: [id], onDelete: Restrict)
+  confirmedBy User   @relation("FinanceTaxSetupConfirmedBy", fields: [taxSetupConfirmedByUserId], references: [id], onDelete: Restrict)
+}
+
+/// Services the agency bills for, with SAC code and GST rate (no universal rate).
+model BillableService {
+  id           String   @id @default(uuid(7)) @db.Uuid
+  agencyId     String   @db.Uuid
+  name         String
+  sacCode      String?
+  /// GST rate in percent (e.g. 18.00). 0 for exempt / nil-rated items.
+  gstRate      Decimal  @db.Decimal(5, 2)
+  defaultPrice Decimal? @db.Decimal(12, 2)
+  isActive     Boolean  @default(true)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  agency Agency        @relation(fields: [agencyId], references: [id], onDelete: Restrict)
+  items  InvoiceItem[]
+
+  @@unique([agencyId, id])
+  @@unique([agencyId, name])
+}
+
+/// Gap-free number series per agency, kind and financial year ("2026-27").
+/// Allocated inside the issuing transaction with a row lock.
+model DocumentSequence {
+  agencyId   String       @db.Uuid
+  kind       SequenceKind
+  fiscalYear String
+  lastValue  Int          @default(0)
+  updatedAt  DateTime     @updatedAt
+
+  agency Agency @relation(fields: [agencyId], references: [id], onDelete: Restrict)
+
+  @@id([agencyId, kind, fiscalYear])
+}
+
+/// Client invoice. DRAFT invoices are editable; once ISSUED the financial
+/// content is immutable (trigger) — corrections = void + reissue.
+model Invoice {
+  id              String        @id @default(uuid(7)) @db.Uuid
+  agencyId        String        @db.Uuid
+  branchId        String        @db.Uuid
+  studentId       String        @db.Uuid
+  applicationId   String?       @db.Uuid
+  status          InvoiceStatus @default(DRAFT)
+  /// Allocated at issue; never reused (kept on void).
+  number          String?
+  fiscalYear      String?
+  issueDate       DateTime?     @db.Date
+  dueDate         DateTime?     @db.Date
+  /// Snapshot at issue: agency tax mode, document title, GST type and place of supply.
+  taxMode         TaxMode?
+  documentTitle   String?
+  gstType         GstType       @default(NONE)
+  placeOfSupply   String?
+  /// Seller / buyer details as printed at issue (name, address, GSTIN).
+  sellerSnapshot  Json?
+  buyerSnapshot   Json?
+  currency        String        @default("INR")
+  subtotal        Decimal       @default(0) @db.Decimal(12, 2)
+  cgstTotal       Decimal       @default(0) @db.Decimal(12, 2)
+  sgstTotal       Decimal       @default(0) @db.Decimal(12, 2)
+  igstTotal       Decimal       @default(0) @db.Decimal(12, 2)
+  taxTotal        Decimal       @default(0) @db.Decimal(12, 2)
+  total           Decimal       @default(0) @db.Decimal(12, 2)
+  amountPaid      Decimal       @default(0) @db.Decimal(12, 2)
+  amountRefunded  Decimal       @default(0) @db.Decimal(12, 2)
+  notes           String?
+  /// Optimistic concurrency for draft edits and issue.
+  version         Int           @default(0)
+  createdByUserId String        @db.Uuid
+  issuedAt        DateTime?
+  issuedByUserId  String?       @db.Uuid
+  voidedAt        DateTime?
+  voidedByUserId  String?       @db.Uuid
+  voidReason      String?
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+
+  agency      Agency       @relation(fields: [agencyId], references: [id], onDelete: Restrict)
+  branch      Branch       @relation("InvoiceBranch", fields: [agencyId, branchId], references: [agencyId, id], onDelete: Restrict)
+  student     Student      @relation(fields: [agencyId, studentId], references: [agencyId, id], onDelete: Restrict)
+  application Application? @relation("ApplicationInvoices", fields: [agencyId, studentId, applicationId], references: [agencyId, studentId, id], onDelete: Restrict)
+  createdBy   User         @relation("InvoiceCreatedBy", fields: [createdByUserId], references: [id], onDelete: Restrict)
+  issuedBy    User?        @relation("InvoiceIssuedBy", fields: [issuedByUserId], references: [id], onDelete: Restrict)
+  voidedBy    User?        @relation("InvoiceVoidedBy", fields: [voidedByUserId], references: [id], onDelete: Restrict)
+
+  items       InvoiceItem[]
+  instalments InvoiceInstalment[]
+  payments    Payment[]
+  refunds     Refund[]
+
+  @@unique([agencyId, id])
+  @@unique([agencyId, number])
+  @@index([agencyId, status, dueDate])
+  @@index([agencyId, studentId])
+  @@index([agencyId, branchId, issueDate])
+}
+
+/// Invoice line with the exact rates and amounts applied (snapshot).
+model InvoiceItem {
+  id           String   @id @default(uuid(7)) @db.Uuid
+  agencyId     String   @db.Uuid
+  invoiceId    String   @db.Uuid
+  sortOrder    Int      @default(0)
+  serviceId    String?  @db.Uuid
+  description  String
+  sacCode      String?
+  quantity     Decimal  @db.Decimal(10, 2)
+  unitPrice    Decimal  @db.Decimal(12, 2)
+  taxableValue Decimal  @db.Decimal(12, 2)
+  gstRate      Decimal  @db.Decimal(5, 2)
+  cgstRate     Decimal  @default(0) @db.Decimal(5, 2)
+  sgstRate     Decimal  @default(0) @db.Decimal(5, 2)
+  igstRate     Decimal  @default(0) @db.Decimal(5, 2)
+  cgstAmount   Decimal  @default(0) @db.Decimal(12, 2)
+  sgstAmount   Decimal  @default(0) @db.Decimal(12, 2)
+  igstAmount   Decimal  @default(0) @db.Decimal(12, 2)
+  taxAmount    Decimal  @default(0) @db.Decimal(12, 2)
+  lineTotal    Decimal  @db.Decimal(12, 2)
+  createdAt    DateTime @default(now())
+
+  agency  Agency           @relation(fields: [agencyId], references: [id], onDelete: Restrict)
+  invoice Invoice          @relation(fields: [agencyId, invoiceId], references: [agencyId, id], onDelete: Cascade)
+  service BillableService? @relation(fields: [agencyId, serviceId], references: [agencyId, id], onDelete: Restrict)
+
+  @@index([agencyId, invoiceId])
+}
+
+/// Instalment schedule of an invoice. Amounts and due dates are fixed at
+/// issue; paidAmount/status follow the invoice's net payments (oldest first).
+model InvoiceInstalment {
+  id         String           @id @default(uuid(7)) @db.Uuid
+  agencyId   String           @db.Uuid
+  invoiceId  String           @db.Uuid
+  seq        Int
+  dueDate    DateTime         @db.Date
+  amount     Decimal          @db.Decimal(12, 2)
+  paidAmount Decimal          @default(0) @db.Decimal(12, 2)
+  status     InstalmentStatus @default(PENDING)
+  createdAt  DateTime         @default(now())
+  updatedAt  DateTime         @updatedAt
+
+  agency  Agency  @relation(fields: [agencyId], references: [id], onDelete: Restrict)
+  invoice Invoice @relation(fields: [agencyId, invoiceId], references: [agencyId, id], onDelete: Cascade)
+
+  @@unique([agencyId, invoiceId, seq])
+  @@index([agencyId, dueDate])
+}
+
+/// Money received against an invoice. APPEND-ONLY (trigger).
+model Payment {
+  id                     String        @id @default(uuid(7)) @db.Uuid
+  agencyId               String        @db.Uuid
+  invoiceId              String        @db.Uuid
+  receiptNumber          String
+  fiscalYear             String
+  amount                 Decimal       @db.Decimal(12, 2)
+  method                 PaymentMethod
+  reference              String?
+  receivedOn             DateTime      @db.Date
+  notes                  String?
+  /// The student's counsellor when the payment was recorded (collections by counsellor).
+  counsellorMembershipId String?       @db.Uuid
+  recordedByUserId       String        @db.Uuid
+  createdAt              DateTime      @default(now())
+
+  agency     Agency      @relation(fields: [agencyId], references: [id], onDelete: Restrict)
+  invoice    Invoice     @relation(fields: [agencyId, invoiceId], references: [agencyId, id], onDelete: Restrict)
+  counsellor Membership? @relation("PaymentCounsellor", fields: [agencyId, counsellorMembershipId], references: [agencyId, id], onDelete: Restrict)
+  recordedBy User        @relation("PaymentRecordedBy", fields: [recordedByUserId], references: [id], onDelete: Restrict)
+  refunds    Refund[]
+
+  @@unique([agencyId, id])
+  /// Target of Refund's (agencyId, invoiceId, paymentId) FK.
+  @@unique([agencyId, invoiceId, id])
+  @@unique([agencyId, receiptNumber])
+  @@index([agencyId, receivedOn])
+  @@index([agencyId, invoiceId])
+}
+
+/// Money returned against a payment. APPEND-ONLY (trigger).
+model Refund {
+  id               String        @id @default(uuid(7)) @db.Uuid
+  agencyId         String        @db.Uuid
+  invoiceId        String        @db.Uuid
+  paymentId        String        @db.Uuid
+  refundNumber     String
+  fiscalYear       String
+  amount           Decimal       @db.Decimal(12, 2)
+  method           PaymentMethod
+  reference        String?
+  refundedOn       DateTime      @db.Date
+  reason           String
+  recordedByUserId String        @db.Uuid
+  createdAt        DateTime      @default(now())
+
+  agency     Agency  @relation(fields: [agencyId], references: [id], onDelete: Restrict)
+  invoice    Invoice @relation(fields: [agencyId, invoiceId], references: [agencyId, id], onDelete: Restrict)
+  payment    Payment @relation(fields: [agencyId, invoiceId, paymentId], references: [agencyId, invoiceId, id], onDelete: Restrict)
+  recordedBy User    @relation("RefundRecordedBy", fields: [recordedByUserId], references: [id], onDelete: Restrict)
+
+  @@unique([agencyId, refundNumber])
+  @@index([agencyId, refundedOn])
+  @@index([agencyId, paymentId])
+}
+
+model Expense {
+  id               String          @id @default(uuid(7)) @db.Uuid
+  agencyId         String          @db.Uuid
+  branchId         String          @db.Uuid
+  category         ExpenseCategory
+  description      String
+  amount           Decimal         @db.Decimal(12, 2)
+  spentOn          DateTime        @db.Date
+  vendor           String?
+  reference        String?
+  notes            String?
+  recordedByUserId String          @db.Uuid
+  createdAt        DateTime        @default(now())
+  updatedAt        DateTime        @updatedAt
+  deletedAt        DateTime?
+  deletedByUserId  String?         @db.Uuid
+
+  agency     Agency @relation(fields: [agencyId], references: [id], onDelete: Restrict)
+  branch     Branch @relation("ExpenseBranch", fields: [agencyId, branchId], references: [agencyId, id], onDelete: Restrict)
+  recordedBy User   @relation("ExpenseRecordedBy", fields: [recordedByUserId], references: [id], onDelete: Restrict)
+  deletedBy  User?  @relation("ExpenseDeletedBy", fields: [deletedByUserId], references: [id], onDelete: Restrict)
+
+  @@index([agencyId, spentOn])
+  @@index([agencyId, branchId, spentOn])
 }

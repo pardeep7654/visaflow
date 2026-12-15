@@ -73,7 +73,7 @@ export const money = z
   .refine((v) => v === null || (Number.isFinite(v) && v >= 0 && v <= 9_999_999_999), "Enter a valid amount")
   .transform((v) => (v === null ? null : Number(v.toFixed(2))));
 
-const isoDateTime = z
+export const isoDateTime = z
   .string()
   .refine((v) => !Number.isNaN(Date.parse(v)), "Enter a valid date and time");
 
@@ -208,6 +208,8 @@ export const followUpFiltersSchema = z.object({
   view: z.enum(["list", "calendar"]).optional().catch(undefined),
   mine: z.enum(["1"]).optional().catch(undefined),
   month: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/).optional().catch(undefined),
+  /** One counsellor's work (members with tasks:read_all). */
+  assignee: uuid.optional().catch(undefined),
 });
 
 export const noteSchema = z

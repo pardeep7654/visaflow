@@ -6,6 +6,7 @@ import { LeadStatusBadge, PriorityLabel } from "@/components/shared/badges";
 import { FormAlert } from "@/components/shared/form-alert";
 import { LinkTabs } from "@/components/shared/link-tabs";
 import { FollowUpList, ScheduleButton } from "@/features/follow-ups/components/follow-up-list";
+import { RecordTasks } from "@/features/tasks/components/record-tasks";
 import { LeadActions } from "@/features/leads/components/lead-actions";
 import { ConsentPanel, NotesPanel } from "@/features/leads/components/record-panels";
 import { Timeline } from "@/features/leads/components/timeline";
@@ -115,7 +116,7 @@ export default async function LeadPage({ params, searchParams }: PageProps<"/[ag
         active={tab}
         tabs={[
           { key: "overview", label: "Overview", href: base },
-          { key: "follow-ups", label: "Follow-ups", href: `${base}?tab=follow-ups` },
+          { key: "follow-ups", label: "Follow-ups & tasks", href: `${base}?tab=follow-ups` },
           { key: "notes", label: "Notes", href: `${base}?tab=notes` },
           { key: "timeline", label: "Timeline", href: `${base}?tab=timeline` },
           { key: "consent", label: "Consent", href: `${base}?tab=consent` },
@@ -176,6 +177,7 @@ export default async function LeadPage({ params, searchParams }: PageProps<"/[ag
               completedBy: f.completedBy?.name ?? null,
             }))}
           />
+          <RecordTasks ctx={ctx} target={{ leadId: lead.id, name: lead.fullName }} branchId={lead.branchId} />
         </div>
       ) : null}
 

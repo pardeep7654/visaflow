@@ -63,6 +63,16 @@ export type AuditAction =
   | "document.updated"
   | "document.deleted"
   | "document.accessed"
+  | "finance.settings_updated"
+  | "finance.service_saved"
+  | "invoice.issued"
+  | "invoice.voided"
+  | "invoice.draft_deleted"
+  | "payment.recorded"
+  | "refund.recorded"
+  | "expense.recorded"
+  | "expense.updated"
+  | "expense.deleted"
   | "consent.withdrawn";
 
 export type AuditEntry = {

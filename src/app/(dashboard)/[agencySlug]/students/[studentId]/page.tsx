@@ -3,13 +3,16 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ArrowLeft, FolderKanban, Mail, Phone, Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { ApplicationStatusBadge, StudentStatusBadge } from "@/components/shared/badges";
+import { ApplicationStatusBadge, InvoiceStatusBadge, StudentStatusBadge } from "@/components/shared/badges";
+import { formatInr, toPaise } from "@/lib/finance/money";
+import { listStudentInvoices } from "@/server/services/invoice.service";
 import { DocumentList } from "@/features/documents/components/document-list";
 import { UploadDialog } from "@/features/documents/components/upload-dialog";
 import { toDocumentItem } from "@/features/documents/serialize";
 import { FormAlert } from "@/components/shared/form-alert";
 import { LinkTabs } from "@/components/shared/link-tabs";
 import { FollowUpList, ScheduleButton } from "@/features/follow-ups/components/follow-up-list";
+import { RecordTasks } from "@/features/tasks/components/record-tasks";
 import { ConsentPanel, NotesPanel } from "@/features/leads/components/record-panels";
 import { Timeline } from "@/features/leads/components/timeline";
 import { EducationSection, TestScoresSection } from "@/features/students/components/academic-sections";
@@ -30,7 +33,7 @@ import { VISA_TYPE_LABELS } from "@/lib/leads/constants";
 
 export const metadata: Metadata = { title: "Student" };
 
-const TABS = ["profile", "academics", "passport", "applications", "documents", "follow-ups", "notes", "timeline", "consent"] as const;
+const TABS = ["profile", "academics", "passport", "applications", "documents", "fees", "follow-ups", "notes", "timeline", "consent"] as const;
 const dateFmt = new Intl.DateTimeFormat("en-IN", { day: "numeric", month: "short", year: "numeric", timeZone: "Asia/Kolkata" });
 const day = (d: Date | null) => (d ? d.toISOString().slice(0, 10) : "");
 
@@ -114,7 +117,8 @@ export default async function StudentPage({ params, searchParams }: PageProps<"/
           { key: "passport", label: "Passport", href: `${base}?tab=passport` },
           ...(canApps ? [{ key: "applications", label: "Applications", href: `${base}?tab=applications` }] : []),
           ...(canDocs || docPerms.upload ? [{ key: "documents", label: "Documents", href: `${base}?tab=documents` }] : []),
-          { key: "follow-ups", label: "Follow-ups", href: `${base}?tab=follow-ups` },
+          ...(can(ctx, "payments:read") ? [{ key: "fees", label: "Fees", href: `${base}?tab=fees` }] : []),
+          { key: "follow-ups", label: "Follow-ups & tasks", href: `${base}?tab=follow-ups` },
           { key: "notes", label: "Notes", href: `${base}?tab=notes` },
           { key: "timeline", label: "Timeline", href: `${base}?tab=timeline` },
           { key: "consent", label: "Consent", href: `${base}?tab=consent` },
@@ -268,6 +272,53 @@ export default async function StudentPage({ params, searchParams }: PageProps<"/
         </div>
       ) : null}
 
+      {tab === "fees" && can(ctx, "payments:read") ? (
+        await (async () => {
+          const rows = (await listStudentInvoices(ctx, student.id)) ?? [];
+          const live = rows.filter((r) => r.status !== "VOID" && r.status !== "DRAFT");
+          const billed = live.reduce((s, r) => s + toPaise(r.total), 0);
+          const received = live.reduce((s, r) => s + toPaise(r.amountPaid) - toPaise(r.amountRefunded), 0);
+          return (
+            <div className="grid gap-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-sm text-muted-foreground">
+                  Billed <span className="font-semibold text-foreground">{formatInr(billed)}</span> · received <span className="font-semibold text-foreground">{formatInr(received)}</span> · outstanding{" "}
+                  <span className="font-semibold text-foreground">{formatInr(billed - received)}</span>
+                </p>
+                {can(ctx, "payments:manage") ? (
+                  <Button asChild size="sm">
+                    <Link href={`/${ctx.agencySlug}/finance/invoices/new?studentId=${student.id}`}>
+                      <Plus /> New invoice
+                    </Link>
+                  </Button>
+                ) : null}
+              </div>
+              {rows.length === 0 ? (
+                <p className="rounded-xl border border-dashed p-6 text-center text-sm text-muted-foreground">No invoices for this student yet.</p>
+              ) : (
+                <ul className="divide-y rounded-xl border bg-card shadow-xs">
+                  {rows.map((r) => (
+                    <li key={r.id} className="flex flex-wrap items-center gap-3 px-4 py-3">
+                      <div className="min-w-0 flex-1">
+                        <Link href={`/${ctx.agencySlug}/finance/invoices/${r.id}`} className="font-medium hover:text-primary hover:underline">
+                          {r.number ?? "Draft invoice"}
+                        </Link>
+                        <p className="text-xs text-muted-foreground">
+                          {formatInr(toPaise(r.total))}
+                          {r.application ? ` · ${r.application.referenceNo}` : ""}
+                          {r.status !== "VOID" && r.status !== "DRAFT" ? ` · balance ${formatInr(toPaise(r.total) - toPaise(r.amountPaid) + toPaise(r.amountRefunded))}` : ""}
+                        </p>
+                      </div>
+                      <InvoiceStatusBadge status={r.status} />
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          );
+        })()
+      ) : null}
+
       {tab === "follow-ups" ? (
         <div className="grid gap-3">
           {can(ctx, "tasks:manage") ? (
@@ -292,6 +343,7 @@ export default async function StudentPage({ params, searchParams }: PageProps<"/
               completedBy: f.completedBy?.name ?? null,
             }))}
           />
+          <RecordTasks ctx={ctx} target={{ studentId: student.id, name: student.fullName }} branchId={student.branchId} />
         </div>
       ) : null}
 

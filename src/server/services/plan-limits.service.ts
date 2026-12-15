@@ -85,3 +85,30 @@ export async function assertActiveClientCapacity(tx: Tx, agencyId: string) {
     );
   }
 }
+
+// -----------------------------------------------------------------------------
+// Plan features (Phase 5): invoices & instalments on Growth/Pro, advanced
+// reports on Pro. Read from the agency's plan (seeded from the catalogue).
+// -----------------------------------------------------------------------------
+
+export type GatedFeature = "invoicesAndInstalments" | "advancedReports";
+
+export async function getPlanFeatures(tx: Tx, agencyId: string): Promise<{ planName: string; features: Record<GatedFeature, boolean> }> {
+  const sub = await tx.subscription.findUnique({ where: { agencyId }, select: { plan: { select: { name: true, features: true } } } });
+  const raw = (sub?.plan.features ?? {}) as Partial<Record<GatedFeature, unknown>>;
+  return {
+    planName: sub?.plan.name ?? "",
+    features: { invoicesAndInstalments: raw.invoicesAndInstalments === true, advancedReports: raw.advancedReports === true },
+  };
+}
+
+const FEATURE_MESSAGES: Record<GatedFeature, (plan: string) => string> = {
+  invoicesAndInstalments: (plan) => `Invoices, payments and instalments are included in the Growth and Pro plans. Your agency is on ${plan || "a plan without them"}.`,
+  advancedReports: (plan) => `Advanced reports are included in the Pro plan. Your agency is on ${plan || "another plan"}.`,
+};
+
+/** Throws PLAN_FEATURE when the agency's plan doesn't include the feature. */
+export async function assertPlanFeature(tx: Tx, agencyId: string, feature: GatedFeature): Promise<void> {
+  const { planName, features } = await getPlanFeatures(tx, agencyId);
+  if (!features[feature]) throw new AppError(FEATURE_MESSAGES[feature](planName), "PLAN_FEATURE");
+}

@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { BadgeCheck, Building, CalendarClock, CircleCheck, CircleDashed, CreditCard, FileClock, FolderKanban, GraduationCap, PartyPopper, Send, TrendingUp, UserRoundPlus, Users } from "lucide-react";
+import { BadgeCheck, Building, IndianRupee, ListChecks, Wallet, CalendarClock, CircleCheck, CircleDashed, CreditCard, FileClock, FolderKanban, GraduationCap, PartyPopper, Send, TrendingUp, UserRoundPlus, Users } from "lucide-react";
 import { StatCard } from "@/components/shared/stat-card";
 import { FormAlert } from "@/components/shared/form-alert";
 import { ROLE_LABELS } from "@/lib/permissions";
@@ -10,10 +10,16 @@ import { getLeadStats } from "@/server/services/lead.service";
 import { getActiveClientUsage } from "@/server/services/student.service";
 import { getApplicationStats } from "@/server/services/application.service";
 import { getDocumentStats } from "@/server/services/document.service";
-import { OPEN_APPLICATION_STATUSES } from "@/lib/applications/constants";
+import { APPLICATION_STATUS_LABELS, APPLICATION_STATUSES, OPEN_APPLICATION_STATUSES } from "@/lib/applications/constants";
+import { SimpleBarChart } from "@/components/charts/simple-bar-chart";
+import { formatInr } from "@/lib/finance/money";
+import { getFinanceDashboard } from "@/server/services/report.service";
+import { getTaskStats } from "@/server/services/task.service";
 import { requestNow } from "@/lib/time";
 
 export const metadata: Metadata = { title: "Dashboard" };
+
+const chartMonth = new Intl.DateTimeFormat("en-IN", { month: "short", timeZone: "UTC" });
 
 const SUBSCRIPTION_LABEL: Record<string, string> = {
   TRIALING: "Free trial",
@@ -50,6 +56,9 @@ export default async function DashboardPage({ params, searchParams }: PageProps<
   const appStats = can(tenant, "applications:read") ? await getApplicationStats(tenant) : null;
   const docStats = await getDocumentStats(tenant, new Date(requestNow()));
   const totalApplications = appStats ? Object.values(appStats).reduce((a, b) => a + b, 0) : 0;
+  const nowDate = new Date(requestNow());
+  const finance = await getFinanceDashboard(tenant, nowDate);
+  const taskStats = await getTaskStats(tenant, nowDate);
 
   const trialDays = subscription?.status === "TRIALING" ? daysUntil(subscription.trialEndsAt) : null;
   const showBilling = can(tenant, "billing:manage") || can(tenant, "agency:settings");
@@ -205,6 +214,47 @@ export default async function DashboardPage({ params, searchParams }: PageProps<
                 className="h-full transition-colors hover:border-primary/40"
               />
             </Link>
+          ) : null}
+        </section>
+      ) : null}
+
+      {finance || taskStats ? (
+        <section aria-label="Finance and tasks" className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+          {finance ? (
+            <>
+              <Link href={`/${tenant.agencySlug}/reports?tab=collections`} className="rounded-xl outline-none focus-visible:ring-2 focus-visible:ring-ring">
+                <StatCard label="Collected this month" value={formatInr(finance.collectedThisMonth)} icon={IndianRupee} sub="Net of refunds" className="h-full transition-colors hover:border-primary/40" />
+              </Link>
+              <Link href={`/${tenant.agencySlug}/reports?tab=outstanding`} className="rounded-xl outline-none focus-visible:ring-2 focus-visible:ring-ring">
+                <StatCard label="Outstanding" value={formatInr(finance.outstanding)} icon={Wallet} sub={finance.overdueCount ? `${formatInr(finance.overdue)} overdue on ${finance.overdueCount} invoice${finance.overdueCount === 1 ? "" : "s"}` : "Nothing overdue"} className="h-full transition-colors hover:border-primary/40" />
+              </Link>
+            </>
+          ) : null}
+          {taskStats ? (
+            <Link href={`/${tenant.agencySlug}/follow-ups`} className="rounded-xl outline-none focus-visible:ring-2 focus-visible:ring-ring">
+              <StatCard label="My tasks due" value={taskStats.dueToday + taskStats.overdue} icon={ListChecks} sub={taskStats.overdue ? `${taskStats.overdue} overdue · ${taskStats.open} open in total` : `${taskStats.open} open in total`} className="h-full transition-colors hover:border-primary/40" />
+            </Link>
+          ) : null}
+        </section>
+      ) : null}
+
+      {finance || (appStats && totalApplications) ? (
+        <section aria-label="Charts" className="grid gap-4 lg:grid-cols-2">
+          {finance ? (
+            <div className="rounded-xl border bg-card p-4 shadow-xs">
+              <h2 className="mb-2 text-sm font-semibold">Net collections, last 6 months</h2>
+              <SimpleBarChart title="Net collections" format="inr-paise" data={finance.months.map((m) => ({ label: chartMonth.format(new Date(`${m.month}-01`)), value: m.net }))} />
+            </div>
+          ) : null}
+          {appStats && totalApplications ? (
+            <div className="rounded-xl border bg-card p-4 shadow-xs">
+              <h2 className="mb-2 text-sm font-semibold">Applications by status</h2>
+              <SimpleBarChart
+                title="Applications"
+                format="count"
+                data={APPLICATION_STATUSES.filter((st) => appStats[st] > 0).map((st) => ({ label: APPLICATION_STATUS_LABELS[st], value: appStats[st] }))}
+              />
+            </div>
           ) : null}
         </section>
       ) : null}

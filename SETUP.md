@@ -90,6 +90,16 @@ npm run test:e2e      # first time: npx playwright install chromium
 
 The Redis worker service (BullMQ) is introduced in Phase 6.
 
+## Finance setup (Phase 5)
+
+Invoices are part of the Growth and Pro plans. Before the first invoice, an owner/admin opens **Settings → Finance** and:
+1. Chooses the agency's **GST registration status** explicitly ("Registered" needs the GSTIN in the agency profile). VisaFlow never infers it.
+2. Sets the **document heading** (e.g. "Tax Invoice", "Invoice", "Bill of Supply"), number prefixes (1–4 characters → `INV/26-27/0001`), payment terms, bank/UPI details and footer.
+3. Adds **services** with their SAC codes and GST rates (there is no default rate).
+4. Ticks the confirmation that the agency's **accountant has reviewed** the setup. This is recorded and audited.
+
+VisaFlow performs the arithmetic from these settings (CGST+SGST within the agency's state, IGST otherwise, none when not registered). It is not tax advice — invoice format and rates must be confirmed by the agency's accountant. Changing settings affects new invoices only; issued invoices keep their snapshot and can only be voided and reissued.
+
 ## Document storage (Phase 4)
 
 Client documents (passports, transcripts, bank statements…) live in a **private** S3-compatible bucket. The app never exposes bucket URLs: after checking permissions and record scope it issues signed URLs that expire after **5 minutes** (uploads) or **60 seconds** (viewing/downloading). Browsers upload straight to the bucket; the app then checks the stored size and the file's real type (from its bytes) before the version becomes current. Accepted: PDF, JPG, PNG, WebP (previewable) and Word `.docx` (download only), up to 10 MB. Storage keys contain only ids, never names or file names.

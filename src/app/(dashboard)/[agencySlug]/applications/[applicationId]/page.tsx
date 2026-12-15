@@ -11,6 +11,7 @@ import { DocumentList } from "@/features/documents/components/document-list";
 import { UploadDialog } from "@/features/documents/components/upload-dialog";
 import { toDocumentItem } from "@/features/documents/serialize";
 import { Timeline } from "@/features/leads/components/timeline";
+import { RecordTasks } from "@/features/tasks/components/record-tasks";
 import { APPLICATION_STATUS_LABELS } from "@/lib/applications/constants";
 import { AppError } from "@/lib/errors";
 import { EDUCATION_LEVEL_LABELS, VISA_TYPE_LABELS } from "@/lib/leads/constants";
@@ -23,7 +24,7 @@ import { z } from "zod";
 
 export const metadata: Metadata = { title: "Application" };
 
-const TABS = ["overview", "checklist", "documents", "notes", "timeline"] as const;
+const TABS = ["overview", "checklist", "documents", "tasks", "notes", "timeline"] as const;
 const dateFmt = new Intl.DateTimeFormat("en-IN", { day: "numeric", month: "short", year: "numeric", timeZone: "Asia/Kolkata" });
 const dateTimeFmt = new Intl.DateTimeFormat("en-IN", { day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit", timeZone: "Asia/Kolkata" });
 
@@ -104,6 +105,7 @@ export default async function ApplicationPage({ params, searchParams }: PageProp
           { key: "overview", label: "Overview", href: base },
           { key: "checklist", label: "Checklist", href: `${base}?tab=checklist`, count: checklist.length },
           { key: "documents", label: "Documents", href: `${base}?tab=documents`, count: appDocuments.length },
+          ...(can(ctx, "tasks:manage") ? [{ key: "tasks", label: "Tasks", href: `${base}?tab=tasks` }] : []),
           { key: "notes", label: "Notes", href: `${base}?tab=notes` },
           { key: "timeline", label: "Timeline", href: `${base}?tab=timeline` },
         ]}
@@ -210,6 +212,8 @@ export default async function ApplicationPage({ params, searchParams }: PageProp
           </p>
         </div>
       ) : null}
+
+      {tab === "tasks" ? <RecordTasks ctx={ctx} target={{ studentId: a.studentId, applicationId: a.id, name: `${a.student.fullName} · ${a.referenceNo}` }} branchId={a.student.branchId} /> : null}
 
       {tab === "notes" ? (
         <ApplicationNotes

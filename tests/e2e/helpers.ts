@@ -139,3 +139,8 @@ export async function setPlanActiveClientLimit(plan: "STARTER" | "GROWTH" | "PRO
 export async function countStudentsForLead(leadId: string): Promise<number> {
   return withTestDb(async (c) => Number((await c.query(`SELECT count(*)::int AS n FROM "Student" WHERE "leadId" = $1::uuid`, [leadId])).rows[0].n));
 }
+
+/** Test-only: put a GSTIN on an agency's profile in the TEST database. */
+export async function setAgencyGstin(slug: string, gstin: string) {
+  await withTestDb((c) => c.query(`UPDATE "Agency" SET "gstin" = $1 WHERE slug = $2`, [gstin, slug]));
+}

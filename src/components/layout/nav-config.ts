@@ -31,7 +31,7 @@ export type NavItem = {
 export type NavGroup = { label: string; items: NavItem[] };
 
 /** Modules that are implemented and routable. Update as phases ship. */
-export const AVAILABLE_PHASE = 4;
+export const AVAILABLE_PHASE = 5;
 
 export const NAV_GROUPS: NavGroup[] = [
   {
@@ -51,7 +51,7 @@ export const NAV_GROUPS: NavGroup[] = [
     label: "Work",
     items: [
       { label: "Follow-ups", segment: "follow-ups", icon: CalendarClock, phase: 3, permission: "tasks:manage" },
-      { label: "Tasks", segment: "tasks", icon: ListChecks, phase: 5 },
+      { label: "Tasks", segment: "tasks", icon: ListChecks, phase: 5, permission: "tasks:manage" },
       { label: "WhatsApp Inbox", segment: "communication", icon: MessageCircle, phase: 6 },
       { label: "AI Assistant", segment: "ai", icon: Bot, phase: 7 },
     ],
@@ -59,8 +59,8 @@ export const NAV_GROUPS: NavGroup[] = [
   {
     label: "Business",
     items: [
-      { label: "Finance", segment: "finance", icon: Wallet, phase: 5 },
-      { label: "Reports", segment: "reports", icon: BarChart3, phase: 5 },
+      { label: "Finance", segment: "finance", icon: Wallet, phase: 5, permission: "payments:read" },
+      { label: "Reports", segment: "reports", icon: BarChart3, phase: 5, permission: "reports:view" },
     ],
   },
   {

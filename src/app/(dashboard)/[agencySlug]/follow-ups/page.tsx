@@ -10,8 +10,13 @@ import { cn } from "@/lib/utils";
 import { requirePagePermission, requireTenant } from "@/lib/tenant";
 import { followUpFiltersSchema } from "@/lib/validations/leads";
 import { getFollowUpBoard, getFollowUpCalendar, type FollowUpRow } from "@/server/services/follow-up.service";
+import { getTaskBoard, getTaskCalendar, getTaskFormOptions, type TaskRow } from "@/server/services/task.service";
+import { TaskDialog } from "@/features/tasks/components/task-dialog";
+import { TaskList } from "@/features/tasks/components/task-list";
+import { toTaskItem } from "@/features/tasks/serialize";
+import { can } from "@/lib/tenant";
 
-export const metadata: Metadata = { title: "Follow-ups" };
+export const metadata: Metadata = { title: "Follow-ups & tasks" };
 
 const IST_OFFSET_MS = 5.5 * 3_600_000;
 const timeFmt = new Intl.DateTimeFormat("en-IN", { hour: "numeric", minute: "2-digit", timeZone: "Asia/Kolkata" });
@@ -56,9 +61,13 @@ export default async function FollowUpsPage({ params, searchParams }: PageProps<
   const f = followUpFiltersSchema.parse(Object.fromEntries(Object.entries(raw).map(([k, v]) => [k, Array.isArray(v) ? v[0] : v])));
   const view = f.view ?? "list";
   const mine = f.mine === "1";
+  // One counsellor's work: only for members who can see the team's tasks.
+  const team = can(ctx, "tasks:read_all");
+  const assignee = team ? f.assignee : undefined;
+  const options = await getTaskFormOptions(ctx);
   const base = `/${ctx.agencySlug}/follow-ups`;
   const qs = (patch: Record<string, string | undefined>) => {
-    const next = new URLSearchParams(Object.entries({ view: view === "calendar" ? "calendar" : undefined, mine: mine ? "1" : undefined, month: f.month, ...patch }).filter((e): e is [string, string] => !!e[1]));
+    const next = new URLSearchParams(Object.entries({ view: view === "calendar" ? "calendar" : undefined, mine: mine ? "1" : undefined, month: f.month, assignee, ...patch }).filter((e): e is [string, string] => !!e[1]));
     const s = next.toString();
     return s ? `${base}?${s}` : base;
   };
@@ -66,12 +75,13 @@ export default async function FollowUpsPage({ params, searchParams }: PageProps<
   return (
     <div className="grid gap-6">
       <PageHeader
-        title="Follow-ups"
-        description="Calls, meetings and messages due across the leads and students you can access."
+        title="Follow-ups & tasks"
+        description="Your work by day: client follow-ups (calls, meetings, messages) and internal tasks, across the records you can access."
         actions={
           <div className="flex flex-wrap gap-2">
+            <TaskDialog agencySlug={ctx.agencySlug} assignees={options.assignees} branches={options.branches} />
             <Button asChild variant={mine ? "secondary" : "outline"} size="sm">
-              <Link href={qs({ mine: mine ? undefined : "1" })}>{mine ? "Showing: mine" : "Show only mine"}</Link>
+              <Link href={qs({ mine: mine ? undefined : "1", assignee: undefined })}>{mine ? "Showing: mine" : "Show only mine"}</Link>
             </Button>
             <div className="flex rounded-lg border p-0.5" role="group" aria-label="View">
               <Link href={qs({ view: undefined })} aria-current={view === "list" ? "page" : undefined} className={cn("flex items-center gap-1.5 rounded-md px-2.5 py-1 text-sm", view === "list" ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:text-foreground")}>
@@ -84,34 +94,60 @@ export default async function FollowUpsPage({ params, searchParams }: PageProps<
           </div>
         }
       />
-      {view === "list" ? <ListView agencySlug={ctx.agencySlug} ctx={ctx} mine={mine} /> : <CalendarView ctx={ctx} mine={mine} month={f.month ?? currentIstMonth()} qs={qs} />}
+      {team && options.assignees.length ? (
+        <div className="flex flex-wrap items-center gap-1.5 text-sm" aria-label="Counsellor">
+          <span className="mr-1 text-muted-foreground">Counsellor</span>
+          <Button asChild size="xs" variant={!assignee ? "default" : "outline"}>
+            <Link href={qs({ assignee: undefined })}>Everyone</Link>
+          </Button>
+          {options.assignees.map((a) => (
+            <Button key={a.id} asChild size="xs" variant={assignee === a.id ? "default" : "outline"}>
+              <Link href={qs({ assignee: a.id, mine: undefined })}>{a.name}</Link>
+            </Button>
+          ))}
+        </div>
+      ) : null}
+      {view === "list" ? (
+        <ListView agencySlug={ctx.agencySlug} ctx={ctx} mine={mine} assignee={assignee} assignees={options.assignees} />
+      ) : (
+        <CalendarView ctx={ctx} mine={mine} assignee={assignee} month={f.month ?? currentIstMonth()} qs={qs} />
+      )}
     </div>
   );
 }
 
-async function ListView({ agencySlug, ctx, mine }: { agencySlug: string; ctx: Awaited<ReturnType<typeof requireTenant>>; mine: boolean }) {
-  const board = await getFollowUpBoard(ctx, { mine });
+async function ListView({ agencySlug, ctx, mine, assignee, assignees }: { agencySlug: string; ctx: Awaited<ReturnType<typeof requireTenant>>; mine: boolean; assignee?: string; assignees: { id: string; name: string }[] }) {
+  const now = requestNow();
+  const board = await getFollowUpBoard(ctx, { mine, assignee });
+  const tasks = await getTaskBoard(ctx, { mine, assignee }, new Date(now));
   const sections = [
-    { key: "overdue", title: "Overdue", items: board.overdue, tone: "text-destructive" },
-    { key: "today", title: "Today", items: board.today, tone: "" },
-    { key: "upcoming", title: "Upcoming", items: board.upcoming, tone: "" },
+    { key: "overdue", title: "Overdue", items: board.overdue, tasks: tasks.overdue, tone: "text-destructive" },
+    { key: "today", title: "Today", items: board.today, tasks: tasks.today, tone: "" },
+    { key: "upcoming", title: "Upcoming", items: board.upcoming, tasks: tasks.upcoming, tone: "" },
   ];
   return (
     <div className="grid gap-6">
       {sections.map((s) => (
         <section key={s.key} aria-labelledby={`fu-${s.key}`} className="grid gap-2">
           <h2 id={`fu-${s.key}`} className={cn("text-sm font-semibold", s.tone)}>
-            {s.title} <span className="font-normal text-muted-foreground">({s.items.length})</span>
+            {s.title} <span className="font-normal text-muted-foreground">({s.items.length + s.tasks.length})</span>
           </h2>
-          <FollowUpList agencySlug={agencySlug} now={requestNow()} canManage items={s.items.map(toItem)} emptyText={s.key === "overdue" ? "Nothing overdue — nice work." : "Nothing scheduled."} />
+          <FollowUpList agencySlug={agencySlug} now={now} canManage items={s.items.map(toItem)} emptyText={s.key === "overdue" ? "No overdue follow-ups — nice work." : "No follow-ups scheduled."} />
+          {s.tasks.length ? <TaskList agencySlug={agencySlug} now={now} assignees={assignees} tasks={s.tasks.map((t) => toTaskItem(t, agencySlug))} /> : null}
         </section>
       ))}
     </div>
   );
 }
 
-async function CalendarView({ ctx, mine, month, qs }: { ctx: Awaited<ReturnType<typeof requireTenant>>; mine: boolean; month: string; qs: (p: Record<string, string | undefined>) => string }) {
-  const rows = await getFollowUpCalendar(ctx, { month, mine });
+async function CalendarView({ ctx, mine, assignee, month, qs }: { ctx: Awaited<ReturnType<typeof requireTenant>>; mine: boolean; assignee?: string; month: string; qs: (p: Record<string, string | undefined>) => string }) {
+  const rows = await getFollowUpCalendar(ctx, { month, mine, assignee });
+  const taskRows = await getTaskCalendar(ctx, { month, mine, assignee });
+  const tasksByDay = new Map<number, TaskRow[]>();
+  for (const t of taskRows) {
+    const day = new Date(t.dueAt!.getTime() + IST_OFFSET_MS).getUTCDate();
+    tasksByDay.set(day, [...(tasksByDay.get(day) ?? []), t]);
+  }
   const [y, m] = month.split("-").map(Number) as [number, number];
   const first = new Date(Date.UTC(y, m - 1, 1));
   const daysInMonth = new Date(Date.UTC(y, m, 0)).getUTCDate();
@@ -173,6 +209,24 @@ async function CalendarView({ ctx, mine, month, qs }: { ctx: Awaited<ReturnType<
                       );
                     })}
                     {(byDay.get(day)?.length ?? 0) > 4 ? <li className="px-1 text-[0.7rem] text-muted-foreground">+{(byDay.get(day)?.length ?? 0) - 4} more</li> : null}
+                    {(tasksByDay.get(day) ?? []).slice(0, 3).map((t) => {
+                      const overdue = (t.status === "OPEN" || t.status === "IN_PROGRESS") && t.dueAt!.getTime() < now;
+                      return (
+                        <li key={t.id}>
+                          <Link
+                            href={`/${ctx.agencySlug}/tasks`}
+                            title={`Task · ${t.title}`}
+                            className={cn(
+                              "block truncate rounded border border-dashed px-1.5 py-0.5 text-[0.7rem]",
+                              t.status === "DONE" ? "border-success/40 text-success line-through" : overdue ? "border-destructive/50 text-destructive" : "border-primary/40 text-foreground",
+                            )}
+                          >
+                            ✓ {t.title}
+                          </Link>
+                        </li>
+                      );
+                    })}
+                    {(tasksByDay.get(day)?.length ?? 0) > 3 ? <li className="px-1 text-[0.7rem] text-muted-foreground">+{(tasksByDay.get(day)?.length ?? 0) - 3} more tasks</li> : null}
                   </ul>
                 </>
               ) : null}

@@ -125,7 +125,7 @@ Members holding `branches:all` (Owner, Admin, Accountant by default) work across
 
 ## 6. Authorization
 
-`src/lib/permissions.ts` defines 36 grouped `resource:action` permissions (31 in Phase 2, plus `leads:convert`, `students:read_all` and `students:pii` in Phase 3, and `catalogue:manage` and `documents:delete` in Phase 4) and default sets per role. Code checks **permissions, never roles** (`requirePermission(ctx, "team:manage")`).
+`src/lib/permissions.ts` defines 40 grouped `resource:action` permissions (31 in Phase 2, plus `leads:convert`, `students:read_all` and `students:pii` in Phase 3, `catalogue:manage` and `documents:delete` in Phase 4, and `tasks:read_all`, `payments:refund`, `invoices:void` and `expenses:manage` in Phase 5) and default sets per role. Code checks **permissions, never roles** (`requirePermission(ctx, "team:manage")`).
 
 - **Owner-only**: `billing:manage`, `roles:manage`. These can never be granted to another role.
 - **Per-agency customisation**: owners can change any non-owner role's permissions (`AgencyRolePolicy`). The change applies on the member's next request.
@@ -219,6 +219,26 @@ Plus `applicationId` on `Note` and `ActivityLog`. All 9 new tables have default-
 
 Access goes through `getDocumentAccessUrl`: scope + passport check, then a **60-second** signed GET with `Content-Disposition` (Word files always download) — every access is audited (`document.accessed`). Keys look like `agencies/<id>/students/<id>/documents/<id>/<versionId>`, never containing names. File names are sanitised and never written to logs. Abandoned uploads: `npm run storage:purge-abandoned` (the only cross-tenant code path, `document-maintenance.service.ts`, allow-listed by the system-mode guardrail test).
 
+## 6d. Tasks, finance & reports (Phase 5)
+
+**Tables** (migrations `20261207000001_tasks_finance`, `20261207000002_tasks_finance_security`): `Task`, `FinanceSettings`, `BillableService`, `DocumentSequence`, `Invoice`, `InvoiceItem`, `InvoiceInstalment`, `Payment`, `Refund`, `Expense` — all FORCE RLS with same-agency composite FKs (`Invoice → Application` and `Task → Application` through `(agencyId, studentId, applicationId)`; `Refund → Payment` through `(agencyId, invoiceId, paymentId)`).
+
+**Tasks** complement follow-ups (which stay the record of client calls/meetings). Visible to the assignee and the creator; `tasks:read_all` adds the member's branch scope. The follow-ups page ("Follow-ups & tasks") shows both by day and on the existing calendar; the counsellor filter is ANDed with scope.
+
+**Money** is `Decimal(12,2)` in the database and integer paise in code (`src/lib/finance/money.ts`, BigInt for products). GST (`src/lib/finance/gst.ts`): each line keeps its configured rate; the APPLIED components are CGST+SGST (place of supply = agency state), IGST (other state) or none (agency not registered), each rounded half-up to the paisa. Rates must split evenly into two-decimal halves. VisaFlow calculates from the agency's settings; it doesn't decide tax treatment.
+
+**Finance settings are explicit.** No invoice can be drafted until the agency saves its GST registration status, document heading and prefixes AND confirms its accountant reviewed them (`taxSetupConfirmedAt/By`, audited). "Registered" requires a GSTIN; a missing GSTIN never implies "not registered". Catalogue services carry SAC code + rate and override client-sent values.
+
+**Invoice lifecycle.** DRAFT (editable, unnumbered) → ISSUED: one transaction recalculates with current settings, snapshots seller/buyer/tax mode/title, and allocates `PREFIX/YY-YY/NNNN` from `DocumentSequence` (INSERT … ON CONFLICT DO UPDATE … RETURNING: atomic and gap-free; rollback releases the number). Database triggers then make the invoice immutable (financial columns, lines, instalment schedule; no delete, no return to DRAFT); `DocumentSequence` can only move forward. VOID requires `invoices:void` and no money held (refund first); the number stays used.
+
+**Payments & refunds** lock the invoice row, check the balance / refundable amount, append the record (append-only triggers), update `amountPaid`/`amountRefunded` and the status, and re-apply net payments to the instalment schedule oldest-first (`allocateToInstalments`, deterministic). CHECK constraints independently forbid overpayment and over-refund. Tested with concurrent payments, refunds and issues.
+
+**Access.** Finance is branch-scoped (`payments:read` + branch scope), independent of counsellor assignment; counsellors have no finance permissions by default. Writes need the plan's `invoicesAndInstalments` feature (Growth/Pro); refunds aren't gated so collected money can always be returned. Reports need `reports:view` (finance figures also `payments:read`); breakdowns, GST summary, expenses & net and CSV export need `advancedReports` (Pro). CSV cells are neutralised against spreadsheet formulas.
+
+**Database reconciliation** (migration `20261215000001_finance_integrity`): per-line CHECKs verify `taxable = round(qty × price, 2)`, each GST component `= round(taxable × rate / 100, 2)` and consistent applied rates. Deferred constraint triggers (checked at COMMIT) require every invoice's totals to equal the sum of its lines, its lines to apply GST as its `gstType` says, `amountPaid`/`amountRefunded` to equal the recorded payments/refunds, its status to match the money held, drafts to hold no payments, and instalments to add up to the total and be paid oldest-first with exactly the net amount received. Insert/update triggers keep an invoice in its student's branch and a linked task in its student's/lead's branch. These triggers run under the caller's RLS context, so they can't see — or validate against — another agency's rows. Tests: `tests/integration/finance-integrity.test.ts`.
+
+**PDFs** (`src/server/finance/pdf.ts`, pdf-lib) are rendered on request from the stored snapshot and served `private, no-store` with a sandbox CSP by authenticated route handlers (404 for anyone without access). Standard fonts: "INR" instead of "₹"; unsupported characters print as "?".
+
 ## 7. Security controls (Phase 1)
 
 | Control | Implementation |
@@ -252,4 +272,5 @@ Planned for later phases: nonce-based CSP (Phase 8), encrypted integration crede
 - **ADR-008: Agency logos stored in PostgreSQL** (`AgencyLogo`, ≤ 512 KB, type checked by magic bytes, never SVG) and served by an authenticated route with `nosniff`, a sandbox CSP and private caching. Object storage arrives with documents in Phase 4.
 - **ADR-009: Plan catalogue in code** (`src/lib/billing/catalogue.ts`), upserted by the seed, until the super-admin plan editor exists (Phase 8).
 - **ADR-011: Direct-to-bucket uploads with post-upload verification.** Files go from the browser to private storage via presigned URLs (no 1 MB Server Action limit, no app-server bandwidth, works on Vercel). Because a presigned PUT can't enforce content, the server verifies size and magic bytes before a version becomes visible. E2E runs the real S3 driver against a local S3-compatible mock.
+- **ADR-012: Finance integrity in the database, not just the app.** Immutable issued invoices, append-only payments/refunds, forward-only number series and payment bounds are enforced by triggers and CHECK constraints, so a bug or a manual query can't silently alter issued financial records.
 - **ADR-010: Validation schemas must be idempotent.** Forms parse on the client and the action parses the *output* again, so "" → null transforms must also accept null. A unit test asserts `parse(parse(x))` for every form schema.

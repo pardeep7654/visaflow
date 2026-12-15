@@ -76,9 +76,9 @@ Models: `Lead`, `LeadSource`, `LeadAssignment`, `Student`, `Education`, `TestSco
 **Not built in Phase 3 (carried forward; to be scheduled)**
 - CSV import/export of leads (the `leads:import_export` permission already exists)
 - Top bar: global search and quick create
-- Source analytics beyond dashboard counts (conversion rates by source): candidate for Phase 5 reports
+- ~~Source analytics beyond dashboard counts~~ — done in Phase 5 (Reports → Lead sources)
 
-## Phase 4: Applications, universities and documents (implemented, awaiting approval)
+## Phase 4: Applications, universities and documents (approved; committed 9fca652)
 
 Models: `Application`, `ApplicationStageHistory`, `University`, `Course`, `Document`, `DocumentVersion`, `DocumentChecklist` (plus `DocumentChecklistItem`, `ApplicationChecklistItem`).
 
@@ -97,10 +97,29 @@ Models: `Application`, `ApplicationStageHistory`, `University`, `Course`, `Docum
 - Scheduled purge of abandoned uploads: Phase 6 (script today)
 - Virus scanning of uploads: Phase 8 security audit
 
-## Phase 5: Follow-ups, tasks, finance and reports
+## Phase 5: Follow-ups, tasks, finance and reports (implemented, awaiting approval)
 
-Models: `Task`, `Invoice`, `InvoiceItem`, `Payment`, `Expense`, `Refund`.
-Calendar, daily follow-ups, overdue, task assignment, invoices with GST, partial payments, refunds, receipt PDFs, financial reports (all in Decimal, transactional). Real dashboard KPIs and Recharts.
+Models: `Task`, `Invoice`, `InvoiceItem`, `Payment`, `Expense`, `Refund` (plus `InvoiceInstalment`, `BillableService`, `FinanceSettings`, `DocumentSequence`).
+
+**Done**
+- [x] Tasks: priority, due date, assignment (branch-eligible members), status workflow, links to a lead/student/application, "Assigned to me / Created by me / Team" views
+- [x] "My work": tasks shown with the Phase 3 follow-ups (overdue / today / upcoming) and on the same calendar, per-counsellor view for `tasks:read_all` — no duplicate calendar
+- [x] Finance settings: explicit GST registration status, document heading, number prefixes, payment terms, bank/UPI, footer — confirmed as reviewed by the agency's accountant. A missing GSTIN is never interpreted as "no GST"
+- [x] Billable services with SAC codes and GST rates (no universal rate)
+- [x] Invoices: draft → issue (gap-free per-FY numbering, seller/buyer/tax snapshot) → immutable; void with reason (number never reused); CGST+SGST / IGST / no-GST
+- [x] Instalment schedules (due date, amount, paid, outstanding, status) updated by payments and refunds
+- [x] Payments (partial, methods, receipts) and refunds — append-only, row-locked, never over-paid or over-refunded
+- [x] Expenses (branch-scoped, soft delete, audited)
+- [x] Invoice and receipt PDFs (pdf-lib)
+- [x] Reports: lead-source conversion, collections, outstanding & ageing (all plans); breakdowns, GST summary, expenses & net, CSV export (Pro)
+- [x] Dashboard KPIs and Recharts charts; plan gating (Growth/Pro invoices & instalments, Pro advanced reports)
+- [x] FORCE RLS on 10 new tables, triggers for immutability/append-only/forward-only numbering, 40 permissions
+
+**Deferred, by decision**
+- Task and invoice reminders (WhatsApp/email/notifications): Phase 6
+- Expense receipt attachments: later
+- Recurring tasks: not in the roadmap
+- PDFs use standard fonts (no ₹ glyph or non-Latin scripts; "INR" is printed); a Unicode font can be embedded later
 
 ## Phase 6: Communication and jobs
 

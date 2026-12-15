@@ -120,8 +120,9 @@ describe("storage keys, signed tokens and headers", () => {
 });
 
 describe("Phase 4 permissions and scope", () => {
-  it("adds catalogue:manage and documents:delete with the approved defaults (36 permissions)", () => {
-    expect(PERMISSIONS).toHaveLength(36);
+  it("adds catalogue:manage and documents:delete with the approved defaults", () => {
+    // The total is asserted by the latest phase's test (Phase 5: 40).
+    expect(PERMISSIONS).toEqual(expect.arrayContaining(["catalogue:manage", "documents:delete"]));
     for (const role of ["ADMIN", "BRANCH_MANAGER"] as const) {
       expect(hasPermission(role, "catalogue:manage")).toBe(true);
       expect(hasPermission(role, "documents:delete")).toBe(true);

@@ -149,11 +149,17 @@ export async function listFollowUpsFor(ctx: TenantContext, target: { leadId?: st
 
 export type FollowUpRow = Awaited<ReturnType<typeof listFollowUpsFor>>[number];
 
+/** "Mine", or one counsellor's view (narrows the visible set; never widens it). */
+function assigneeFilter(ctx: TenantContext, opts: { mine: boolean; assignee?: string }): Prisma.FollowUpWhereInput[] {
+  if (opts.assignee) return [{ assignedMembershipId: opts.assignee }];
+  return opts.mine ? [{ assignedMembershipId: ctx.membershipId }] : [];
+}
+
 /** Follow-ups page: overdue, today, upcoming (pending) — optionally only "mine". */
-export async function getFollowUpBoard(ctx: TenantContext, opts: { mine: boolean }) {
+export async function getFollowUpBoard(ctx: TenantContext, opts: { mine: boolean; assignee?: string }) {
   return withTenant(ctx.agencyId, async (tx) => {
     const where: Prisma.FollowUpWhereInput = {
-      AND: [visibleFollowUpsWhere(ctx), { status: "PENDING" }, ...(opts.mine ? [{ assignedMembershipId: ctx.membershipId }] : [])],
+      AND: [visibleFollowUpsWhere(ctx), { status: "PENDING" }, ...assigneeFilter(ctx, opts)],
     };
     const rows = await tx.followUp.findMany({ where, select: followUpSelect, orderBy: { scheduledAt: "asc" }, take: 300 });
     const now = new Date();
@@ -167,14 +173,14 @@ export async function getFollowUpBoard(ctx: TenantContext, opts: { mine: boolean
 }
 
 /** Calendar month (IST) of follow-ups, any status. */
-export async function getFollowUpCalendar(ctx: TenantContext, opts: { month: string; mine: boolean }) {
+export async function getFollowUpCalendar(ctx: TenantContext, opts: { month: string; mine: boolean; assignee?: string }) {
   const [y, m] = opts.month.split("-").map(Number) as [number, number];
   const start = new Date(Date.UTC(y, m - 1, 1) - IST_OFFSET_MS);
   const end = new Date(Date.UTC(y, m, 1) - IST_OFFSET_MS);
   return withTenant(ctx.agencyId, (tx) =>
     tx.followUp.findMany({
       where: {
-        AND: [visibleFollowUpsWhere(ctx), { scheduledAt: { gte: start, lt: end }, status: { not: "CANCELLED" } }, ...(opts.mine ? [{ assignedMembershipId: ctx.membershipId }] : [])],
+        AND: [visibleFollowUpsWhere(ctx), { scheduledAt: { gte: start, lt: end }, status: { not: "CANCELLED" } }, ...assigneeFilter(ctx, opts)],
       },
       select: followUpSelect,
       orderBy: { scheduledAt: "asc" },

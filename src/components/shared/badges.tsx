@@ -2,7 +2,8 @@ import { Badge } from "@/components/ui/badge";
 import { LEAD_PRIORITY_LABELS, LEAD_STATUS_LABELS, STUDENT_STATUS_LABELS } from "@/lib/leads/constants";
 import { cn } from "@/lib/utils";
 import { APPLICATION_STATUS_LABELS, DOCUMENT_STATUS_LABELS } from "@/lib/applications/constants";
-import type { ApplicationStatus, DocumentStatus, LeadPriority, LeadStatus, StudentStatus } from "@/generated/prisma/enums";
+import { INVOICE_STATUS_LABELS } from "@/lib/finance/constants";
+import type { ApplicationStatus, DocumentStatus, InvoiceStatus, LeadPriority, LeadStatus, StudentStatus } from "@/generated/prisma/enums";
 
 const STATUS_STYLES: Record<LeadStatus, string> = {
   NEW: "bg-primary/10 text-primary",
@@ -74,4 +75,20 @@ const DOCUMENT_STATE_LABELS: Record<DocumentStatus | "MISSING" | "WAIVED", strin
 
 export function DocumentStatusBadge({ status }: { status: DocumentStatus | "MISSING" | "WAIVED" }) {
   return <Badge className={cn("border-transparent font-medium", DOCUMENT_STYLES[status])}>{DOCUMENT_STATE_LABELS[status]}</Badge>;
+}
+
+const INVOICE_STYLES: Record<InvoiceStatus, string> = {
+  DRAFT: "bg-muted text-muted-foreground",
+  ISSUED: "bg-primary/10 text-primary",
+  PARTIALLY_PAID: "bg-amber-500/15 text-amber-800 dark:text-amber-300",
+  PAID: "bg-success/15 text-success",
+  VOID: "bg-destructive/12 text-destructive line-through",
+};
+
+export function InvoiceStatusBadge({ status, overdue }: { status: InvoiceStatus; overdue?: boolean }) {
+  return (
+    <Badge className={cn("border-transparent font-medium", overdue ? "bg-destructive/12 text-destructive" : INVOICE_STYLES[status])}>
+      {overdue ? `Overdue · ${INVOICE_STATUS_LABELS[status]}` : INVOICE_STATUS_LABELS[status]}
+    </Badge>
+  );
 }

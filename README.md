@@ -2,7 +2,7 @@
 
 Multi-tenant SaaS CRM for immigration consultants and study-abroad agencies, starting with Punjab, Haryana and Chandigarh.
 
-> **Status: Phase 4 (applications & documents).** Authentication, team & branches, permissions, leads, follow-ups, students, visa/admission applications with checklists, and private document storage are implemented. Tasks, finance and reports arrive in Phase 5; see [DEVELOPMENT_ROADMAP.md](DEVELOPMENT_ROADMAP.md).
+> **Status: Phase 5 (tasks, finance & reports).** Authentication, team & branches, permissions, leads, follow-ups and tasks, students, applications with checklists, private document storage, GST invoices with instalments, payments, refunds, expenses and reports are implemented. Communication and background jobs arrive in Phase 6; see [DEVELOPMENT_ROADMAP.md](DEVELOPMENT_ROADMAP.md).
 
 ## What works today
 
@@ -19,8 +19,11 @@ Multi-tenant SaaS CRM for immigration consultants and study-abroad agencies, sta
 | Students | Atomic lead → student conversion, profiles, education, IELTS/PTE/TOEFL scores, encrypted passport (masked, audited reveal), active-client limits |
 | Applications | Several per student, university & course catalogue, workflow from Draft to decision (allowed moves, reasons, status history), checklist templates per country + visa type, waivers, submission gate, list + board views |
 | Documents | Private S3/R2 storage with direct signed uploads, real file-type checks, 10 MB limit, storage quota, versions, verify/reject, PDF & image preview via 60-second links, audited access, expiry tracking, passport scans restricted |
+| Tasks | Assignable tasks linked to leads/students/applications, priorities, due dates, team view; shown with follow-ups by day and on one calendar |
+| Finance | Explicit GST setup (accountant-confirmed), services with SAC codes & rates, GST invoices (CGST/SGST/IGST or none), instalments, partial payments, receipts, refunds, void & reissue, expenses, invoice/receipt PDFs |
+| Reports | Lead-source conversion, collections, outstanding & ageing; Pro: breakdowns, GST summary, expenses & net, CSV export; dashboard charts |
 | History | Notes, append-only activity timeline, status & assignment history, consent records with withdrawal |
-| RBAC | 36 granular permissions, record-level scope (branch + assigned), role hierarchy, owner-only billing/role management |
+| RBAC | 40 granular permissions, record-level scope (branch + assigned), role hierarchy, owner-only billing/role management |
 | Pricing | Starter ₹1,499 · Growth ₹3,499 · Pro ₹6,999 per month (GST extra), extra users ₹399 — no payment gateway yet |
 | UI | Branded light/dark shell, responsive sidebar, agency switcher, user menu, dashboard showing only real data |
 
