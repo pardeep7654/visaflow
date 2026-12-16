@@ -7,6 +7,7 @@ const PORT = Number(process.env.E2E_PORT ?? 3100);
 const MAIL_PORT = Number(process.env.E2E_MAIL_PORT ?? 3199);
 const S3_PORT = Number(process.env.E2E_S3_PORT ?? 3198);
 const WHATSAPP_PORT = Number(process.env.E2E_WHATSAPP_PORT ?? 3197);
+const ANTHROPIC_PORT = Number(process.env.E2E_ANTHROPIC_PORT ?? 3196);
 /** Shared with the notification spec (calls the cron endpoint like a scheduler would). */
 export const E2E_CRON_SECRET = "e2e-cron-secret-0123456789abcdef";
 
@@ -22,6 +23,7 @@ function browserChannel() {
 export const E2E_OUTPUT_DIR = path.join(os.tmpdir(), "visaflow-e2e");
 export const MAIL_OUTBOX_DIR = path.join(E2E_OUTPUT_DIR, "mail-outbox");
 export const WHATSAPP_OUTBOX_DIR = path.join(E2E_OUTPUT_DIR, "whatsapp-outbox");
+export const AI_OUTBOX_DIR = path.join(E2E_OUTPUT_DIR, "ai-outbox");
 
 /**
  * E2E runs against a PRODUCTION build (`next build` + `next start`) backed by
@@ -40,6 +42,9 @@ export const WHATSAPP_OUTBOX_DIR = path.join(E2E_OUTPUT_DIR, "whatsapp-outbox");
  * WhatsApp uses the real Cloud API adapter against a local mock of the Graph
  * API (WHATSAPP_API_BASE_URL); nothing is ever sent to Meta. Notifications are
  * processed by calling the cron endpoint, exactly as a scheduler would.
+ *
+ * AI uses the real Anthropic SDK against a local mock of the Messages API
+ * (ANTHROPIC_BASE_URL, an official SDK setting); nothing is sent to Anthropic.
  */
 export default defineConfig({
   testDir: "tests/e2e",
@@ -77,6 +82,13 @@ export default defineConfig({
       env: { E2E_WHATSAPP_PORT: String(WHATSAPP_PORT) },
     },
     {
+      command: "npx tsx tests/e2e/mock-anthropic-server.ts",
+      url: `http://localhost:${ANTHROPIC_PORT}/health`,
+      reuseExistingServer: false,
+      timeout: 60_000,
+      env: { E2E_ANTHROPIC_PORT: String(ANTHROPIC_PORT) },
+    },
+    {
       command: `npm run build && npx next start --port ${PORT}`,
       url: `http://localhost:${PORT}/api/health`,
       // Always a fresh server: never test against a stale one.
@@ -100,6 +112,8 @@ export default defineConfig({
         WHATSAPP_API_BASE_URL: `http://127.0.0.1:${WHATSAPP_PORT}`,
         WHATSAPP_SEND_ENABLED: "true",
         CRON_SECRET: E2E_CRON_SECRET,
+        ANTHROPIC_API_KEY: "sk-ant-e2e-mock-key",
+        ANTHROPIC_BASE_URL: `http://127.0.0.1:${ANTHROPIC_PORT}`,
       },
     },
   ],

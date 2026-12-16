@@ -14,6 +14,8 @@ export function SettingsTabs({ agencySlug }: { agencySlug: string }) {
     { href: `/${agencySlug}/settings/notifications`, label: "Notifications" },
     { href: `/${agencySlug}/settings/whatsapp`, label: "WhatsApp" },
     { href: `/${agencySlug}/settings/notification-logs`, label: "Delivery log" },
+    { href: `/${agencySlug}/settings/ai`, label: "AI assistant" },
+    { href: `/${agencySlug}/settings/automation`, label: "Automation" },
   ];
   return (
     <nav aria-label="Settings sections" className="-mb-2 flex gap-1 overflow-x-auto border-b">

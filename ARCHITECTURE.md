@@ -2,7 +2,7 @@
 
 ## 1. Overview
 
-VisaFlow is a single Next.js application (UI, Server Actions, Route Handlers) backed by PostgreSQL through Prisma. Background work (notifications and reminders, Phase 6) is a PostgreSQL outbox processed by a cron-triggered route or a long-running worker (`npm run worker`) that share the same service layer — see ADR-013.
+VisaFlow is a single Next.js application (UI, Server Actions, Route Handlers) backed by PostgreSQL through Prisma. Background work (notifications and reminders, Phase 6; automation rules, Phase 7) is a PostgreSQL outbox processed by a cron-triggered route or a long-running worker (`npm run worker`) that share the same service layer — see ADR-013.
 
 ```
 Browser ──► proxy.ts (optimistic cookie check only)
@@ -263,6 +263,24 @@ WhatsApp webhook (HMAC-verified) ─► WhatsAppMessage + delivery status (never
 - **WhatsApp configuration** (`whatsapp-config.ts`): token and app secret encrypted with `encryptPii` and AAD bound to the agency; verify token stored as SHA-256 and shown once; the per-agency webhook URL contains a random key. The webhook checks `X-Hub-Signature-256` with the agency's app secret, ignores other phone-number ids, stores inbound messages once, and treats opt-out keywords as a WhatsApp consent withdrawal (cancelling queued WhatsApp deliveries, audited).
 - **Access**: own notifications/preferences only (by membership); settings, WhatsApp, delivery log, retries and consent lists need `agency:settings`; WhatsApp history on a lead/student needs `whatsapp:use` and record visibility. Config changes are audited without secret values.
 
+## 6f. AI assistant & automation (Phase 7)
+
+**Tables** (migrations `20261216000001_ai_automation`, `…02_ai_automation_security`): `AgencyAiSettings` (opt-in + accepted notice version), `AiRequest` (one row per provider call: reservation, tokens, latency, outcome — no content), `AiSuggestion` (the output awaiting review), `AutomationRule`, `AutomationExecution`. All FORCE RLS with same-agency composite FKs. Triggers: `AiRequest` settles once and can't be deleted; `AiSuggestion` output is immutable and reviewed once; `AutomationExecution` can't be deleted and SUCCEEDED/SKIPPED are final.
+
+```
+Staff action ─► gate (ai:use, plan, owner opt-in + current notice, feature switch, provider key, record scope, rate limit)
+            ─► build redacted context in the tenant tx ─► advisory lock per agency ─► usage + reservation ≤ cap? ─► AiRequest(PENDING)
+            ─► provider.generate() OUTSIDE any transaction (Claude, structured output)
+            ─► settle AiRequest (actual tokens, status) + AiSuggestion(PENDING) ─► staff apply / dismiss (audited)
+```
+
+- **Provider boundary** (`src/server/ai/provider.ts`): services pass a system prompt, content blocks and a Zod schema; `anthropic-provider.ts` calls `client.beta.messages.parse` with `output_config.format = betaZodOutputFormat(schema)`, the server-side refusal fallback beta, and per-feature effort. Errors and refusals map to typed codes; logs carry feature, model and error class only.
+- **Redaction** (`src/lib/ai/redact.ts`, `src/server/ai/context.ts`): structured fields are allow-listed (no phone/email/address/passport number); free text (notes, follow-up outcomes, staff instructions) passes through `redactText`. Records are wrapped as data, and prompts tell the model to treat them as data, never as instructions.
+- **Cap**: usage = settled tokens since the IST month start + PENDING reservations younger than 10 min (a crashed request stops counting). The advisory lock makes concurrent reservations serial, so the cap can't be overrun.
+- **No decisions**: prompts forbid eligibility judgments; scoring is follow-up urgency only and excludes personal characteristics. Applying anything is an explicit, permission-checked staff action in one transaction with the review mark.
+
+**Automation** (`src/server/automation/`): `enqueueAutomation` runs inside the business transaction (lead created / status changed, conversion, application status, document rejected) and inserts one execution per matching active rule, unique on `(agency, rule, eventKey)`. The runner (`engine.ts`, system-mode claim with SKIP LOCKED leases, run before deliveries in each cycle) executes each run in its tenant transaction: actions and the final status commit together (exactly once); a throw rolls everything back and retries with backoff (1 min × 2^(n-1), cap 1 h), then FAILED (manually retryable). Actions act as the member who last saved the rule and are SKIPPED if that member is no longer active with `automation:manage`. Actions: assign an unassigned lead (least-loaded counsellor or a chosen member), create a task, notify, set lead priority. Rules never change statuses, contact clients or call the AI.
+
 ## 7. Security controls (Phase 1)
 
 | Control | Implementation |
@@ -299,4 +317,6 @@ Planned for later phases: nonce-based CSP (Phase 8), encrypted integration crede
 - **ADR-012: Finance integrity in the database, not just the app.** Immutable issued invoices, append-only payments/refunds, forward-only number series and payment bounds are enforced by triggers and CHECK constraints, so a bug or a manual query can't silently alter issued financial records.
 - **ADR-013: PostgreSQL outbox instead of Redis + BullMQ for notifications.** The roadmap planned BullMQ; we chose a Postgres table processed with `FOR UPDATE SKIP LOCKED` leases. Jobs are enqueued atomically with the business change (no dual-write between Postgres and Redis), are protected by the same RLS and backups, need no extra service, and run on serverless via a cron route or on a VM via `npm run worker`. Trade-off: polling latency (seconds to minutes) and lower throughput than Redis — ample for agency-scale volumes; the provider/queue boundary (`runDeliveryBatch`) keeps a later move to a dedicated queue contained.
 - **ADR-014: WhatsApp via the official Cloud API, templates only, off by default.** Each agency connects its own WABA; credentials are encrypted per agency; real sends need an explicit server switch (`WHATSAPP_SEND_ENABLED`); client messages need consent, and STOP replies are honoured automatically. Unofficial (web-automation) libraries are never used.
+- **ADR-015: Claude behind a provider adapter; opt-in, redacted, capped, human-reviewed.** AI is off until the owner accepts a versioned data notice; contact details and ID numbers never leave the server; every call is reserved against a monthly cap under an advisory lock and logged without content; output is a suggestion staff must apply. The adapter keeps the provider swappable and lets tests inject a fake.
+- **ADR-016: Automation runs in the existing outbox runner, not inline.** Executions are enqueued atomically with the event and processed by the same cron/worker as notifications, so a slow or broken rule can't fail a user's action, retries are safe (actions + status in one transaction), and no new infrastructure is needed.
 - **ADR-010: Validation schemas must be idempotent.** Forms parse on the client and the action parses the *output* again, so "" → null transforms must also accept null. A unit test asserts `parse(parse(x))` for every form schema.

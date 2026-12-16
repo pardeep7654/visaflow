@@ -101,7 +101,7 @@ describe("instalment allocation", () => {
 
 describe("Phase 5 permissions", () => {
   it("adds 4 permissions (40 in total) with the approved defaults; counsellors get no finance access", () => {
-    expect(PERMISSIONS).toHaveLength(40);
+    expect(PERMISSIONS).toHaveLength(41); // + automation:manage (Phase 7)
     for (const p of ["payments:refund", "invoices:void", "expenses:manage"] as const) {
       expect(hasPermission("ACCOUNTANT", p)).toBe(true);
       expect(hasPermission("ADMIN", p)).toBe(true);

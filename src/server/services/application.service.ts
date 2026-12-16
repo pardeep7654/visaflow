@@ -1,4 +1,5 @@
 import "server-only";
+import { enqueueAutomation } from "@/server/automation/enqueue";
 import { actorName, CLIENT_VISIBLE_APPLICATION_STATUSES, notifyClient, notifyMembers } from "@/server/notifications/notify";
 import {
   APPLICATION_STATUS_LABELS,
@@ -428,6 +429,14 @@ export async function changeApplicationStatus(
     if ((CLIENT_VISIBLE_APPLICATION_STATUSES as readonly string[]).includes(input.status)) {
       await notifyClient(tx, { agencyId: ctx.agencyId, type: "client.application_status", target: { studentId: app.studentId }, payload: event, dedupeKey: key });
     }
+    await enqueueAutomation(tx, {
+      agencyId: ctx.agencyId,
+      trigger: "APPLICATION_STATUS_CHANGED",
+      eventKey: key,
+      studentId: app.studentId,
+      applicationId: app.id,
+      facts: { statusTo: input.status, branchId: app.student.branchId, visaType: app.visaType, country: app.country },
+    });
   });
 }
 

@@ -12,6 +12,8 @@ import { ConsentPanel, NotesPanel } from "@/features/leads/components/record-pan
 import { Timeline } from "@/features/leads/components/timeline";
 import { AppError } from "@/lib/errors";
 import { WhatsAppHistory } from "@/features/notifications/components/whatsapp-history";
+import { AiAssistantPanel } from "@/features/ai/components/ai-assistant-panel";
+import { getAiPanel } from "@/server/ai/service";
 import { listClientWhatsAppMessages } from "@/server/notifications/service";
 import { EDUCATION_LEVEL_LABELS, LEAD_STATUS_LABELS, VISA_TYPE_LABELS } from "@/lib/leads/constants";
 import { can, requirePagePermission, requireTenant } from "@/lib/tenant";
@@ -23,7 +25,7 @@ import { getTimeline, listConsents, listNotes } from "@/server/services/note-con
 
 export const metadata: Metadata = { title: "Lead" };
 
-const TABS = ["overview", "follow-ups", "notes", "timeline", "consent", "whatsapp"] as const;
+const TABS = ["overview", "follow-ups", "notes", "timeline", "consent", "whatsapp", "ai"] as const;
 const dateFmt = new Intl.DateTimeFormat("en-IN", { day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit", timeZone: "Asia/Kolkata" });
 const money = new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", maximumFractionDigits: 0 });
 
@@ -123,6 +125,7 @@ export default async function LeadPage({ params, searchParams }: PageProps<"/[ag
           { key: "timeline", label: "Timeline", href: `${base}?tab=timeline` },
           { key: "consent", label: "Consent", href: `${base}?tab=consent` },
           ...(can(ctx, "whatsapp:use") ? [{ key: "whatsapp", label: "WhatsApp", href: `${base}?tab=whatsapp` }] : []),
+          ...(can(ctx, "ai:use") ? [{ key: "ai", label: "AI assistant", href: `${base}?tab=ai` }] : []),
         ]}
       />
 
@@ -203,6 +206,16 @@ export default async function LeadPage({ params, searchParams }: PageProps<"/[ag
       {tab === "timeline" ? <Timeline entries={await getTimeline(ctx, { leadId: lead.id })} memberNames={await getMembershipNames(ctx)} /> : null}
 
       {tab === "whatsapp" && can(ctx, "whatsapp:use") ? <WhatsAppHistory messages={(await listClientWhatsAppMessages(ctx, { leadId: lead.id })) ?? []} /> : null}
+
+      {tab === "ai" && can(ctx, "ai:use") ? (
+        <AiAssistantPanel
+          agencySlug={ctx.agencySlug}
+          target={{ leadId: lead.id }}
+          {...await getAiPanel(ctx, { leadId: lead.id })}
+          canScore={!lead.archivedAt && lead.status !== "CONVERTED" && lead.status !== "LOST"}
+          perms={{ updateLead: canUpdate, pii: can(ctx, "students:pii"), updateStudent: can(ctx, "students:update") }}
+        />
+      ) : null}
 
       {tab === "consent" ? (
         <ConsentPanel

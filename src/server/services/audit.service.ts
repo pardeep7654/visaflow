@@ -80,6 +80,13 @@ export type AuditAction =
   | "notifications.delivery_retried"
   | "notifications.delivery_cancelled"
   | "notifications.whatsapp_opt_out"
+  | "ai.settings_updated"
+  | "ai.suggestion_applied"
+  | "ai.suggestion_dismissed"
+  | "automation.rule_created"
+  | "automation.rule_updated"
+  | "automation.rule_deleted"
+  | "automation.execution_retried"
   | "consent.withdrawn";
 
 export type AuditEntry = {

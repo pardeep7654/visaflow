@@ -1,4 +1,5 @@
 import "server-only";
+import { enqueueAutomation } from "@/server/automation/enqueue";
 import { notifyMembers } from "@/server/notifications/notify";
 import { randomUUID } from "node:crypto";
 import {
@@ -287,7 +288,7 @@ export async function reviewDocument(
     await recordActivity(tx, { agencyId: ctx.agencyId, studentId: doc.studentId, applicationId: doc.applicationId, type: verified ? "DOCUMENT_VERIFIED" : "DOCUMENT_REJECTED", actorUserId: ctx.userId, data });
     await recordAudit({ action: verified ? "document.verified" : "document.rejected", entityType: "Document", entityId: doc.id, agencyId: ctx.agencyId, actorUserId: ctx.userId, metadata: data, ...meta }, tx);
     if (!verified) {
-      const student = await tx.student.findUniqueOrThrow({ where: { id: doc.studentId }, select: { fullName: true, assignedMembershipId: true } });
+      const student = await tx.student.findUniqueOrThrow({ where: { id: doc.studentId }, select: { fullName: true, assignedMembershipId: true, branchId: true } });
       const uploader = await tx.membership.findFirst({ where: { agencyId: ctx.agencyId, userId: doc.uploadedByUserId }, select: { id: true } });
       await notifyMembers(tx, {
         agencyId: ctx.agencyId,
@@ -296,6 +297,14 @@ export async function reviewDocument(
         excludeMembershipId: ctx.membershipId,
         payload: { documentId: doc.id, title: doc.title, studentId: doc.studentId, studentName: student.fullName, reason: rejectionReason },
         dedupeKey: `doc-rejected:${doc.id}:${doc.currentVersion}`,
+      });
+      await enqueueAutomation(tx, {
+        agencyId: ctx.agencyId,
+        trigger: "DOCUMENT_REJECTED",
+        eventKey: `doc-rejected:${doc.id}:${doc.currentVersion}`,
+        studentId: doc.studentId,
+        applicationId: doc.applicationId,
+        facts: { branchId: student.branchId },
       });
     }
   });

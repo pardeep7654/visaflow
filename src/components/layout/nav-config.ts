@@ -26,12 +26,14 @@ export type NavItem = {
   phase: number;
   /** Hidden for members without this permission (UX only — pages and actions re-check). */
   permission?: Permission;
+  /** Deferred beyond the current roadmap: shown as "Soon" regardless of phase. */
+  later?: boolean;
 };
 
 export type NavGroup = { label: string; items: NavItem[] };
 
 /** Modules that are implemented and routable. Update as phases ship. */
-export const AVAILABLE_PHASE = 5;
+export const AVAILABLE_PHASE = 7;
 
 export const NAV_GROUPS: NavGroup[] = [
   {
@@ -52,8 +54,10 @@ export const NAV_GROUPS: NavGroup[] = [
     items: [
       { label: "Follow-ups", segment: "follow-ups", icon: CalendarClock, phase: 3, permission: "tasks:manage" },
       { label: "Tasks", segment: "tasks", icon: ListChecks, phase: 5, permission: "tasks:manage" },
-      { label: "WhatsApp Inbox", segment: "communication", icon: MessageCircle, phase: 6 },
-      { label: "AI Assistant", segment: "ai", icon: Bot, phase: 7 },
+      // Free-form two-way inbox was deferred (Phase 6 ships template messages + history on records).
+      { label: "WhatsApp Inbox", segment: "communication", icon: MessageCircle, phase: 6, later: true },
+      // The assistant itself is a tab on lead/student pages; this opens its settings and usage.
+      { label: "AI & automation", segment: "settings/ai", icon: Bot, phase: 7, permission: "agency:settings" },
     ],
   },
   {

@@ -77,6 +77,7 @@ export const PERMISSION_GROUPS = [
       { key: "tasks:read_all", label: "View the team's tasks (in branch scope)" },
       { key: "whatsapp:use", label: "Use WhatsApp & SMS" },
       { key: "ai:use", label: "Use AI assistant" },
+      { key: "automation:manage", label: "Manage automation rules" },
     ],
   },
   {

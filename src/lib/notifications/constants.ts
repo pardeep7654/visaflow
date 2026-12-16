@@ -76,6 +76,7 @@ export const NOTIFICATION_TYPES = {
   "application.deadline": { category: "APPLICATIONS", audience: "MEMBER" },
   "document.rejected": { category: "DOCUMENTS", audience: "MEMBER" },
   "document.expiring": { category: "DOCUMENTS", audience: "MEMBER" },
+  "automation.alert": { category: "SYSTEM", audience: "MEMBER" },
   // Clients (leads / students) — need agency client switches AND the client's consent
   "client.welcome": { category: "SYSTEM", audience: "CLIENT", purpose: null },
   "client.follow_up_reminder": { category: "FOLLOW_UPS", audience: "CLIENT", purpose: "FOLLOW_UP_REMINDER" },

@@ -20,6 +20,10 @@ export type PlanFeatures = {
   multipleBranches: boolean;
   advancedReports: boolean;
   dedicatedAccountManager: boolean;
+  /** AI assistant (Phase 7): summaries, drafts, priority suggestions, document extraction. */
+  aiAssistant: boolean;
+  /** Monthly AI allowance in tokens (input + output) per agency; 0 = none. */
+  aiMonthlyTokens: number;
   support: "email" | "phone_whatsapp" | "dedicated";
 };
 
@@ -71,6 +75,8 @@ const BASE_FEATURES: PlanFeatures = {
   multipleBranches: false,
   advancedReports: false,
   dedicatedAccountManager: false,
+  aiAssistant: false,
+  aiMonthlyTokens: 0,
   support: "email",
 };
 
@@ -103,6 +109,8 @@ export const PLAN_CATALOGUE: readonly PlanDefinition[] = [
       whatsappTemplates: true,
       smsTemplates: true,
       invoicesAndInstalments: true,
+      aiAssistant: true,
+      aiMonthlyTokens: 1_000_000,
       support: "phone_whatsapp",
     },
     sortOrder: 2,
@@ -126,6 +134,8 @@ export const PLAN_CATALOGUE: readonly PlanDefinition[] = [
       multipleBranches: true,
       advancedReports: true,
       dedicatedAccountManager: true,
+      aiAssistant: true,
+      aiMonthlyTokens: 3_000_000,
       support: "dedicated",
     },
     sortOrder: 3,

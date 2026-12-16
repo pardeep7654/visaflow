@@ -2,7 +2,7 @@
 
 Multi-tenant SaaS CRM for immigration consultants and study-abroad agencies, starting with Punjab, Haryana and Chandigarh.
 
-> **Status: Phase 6 (notifications, WhatsApp & automation).** Authentication, team & branches, permissions, leads, follow-ups and tasks, students, applications with checklists, private document storage, GST invoices with instalments, payments, refunds, expenses, reports, in-app/email/WhatsApp notifications and automated reminders are implemented. AI and the rule engine arrive in Phase 7; see [DEVELOPMENT_ROADMAP.md](DEVELOPMENT_ROADMAP.md).
+> **Status: Phase 7 (AI assistant & automation).** Authentication, team & branches, permissions, leads, follow-ups and tasks, students, applications with checklists, private document storage, GST invoices with instalments, payments, refunds, expenses, reports, in-app/email/WhatsApp notifications, automated reminders, automation rules and an opt-in Claude AI assistant (summaries, message drafts, priority suggestions, document reading — all human-reviewed) are implemented. Subscriptions and launch are Phase 8; see [DEVELOPMENT_ROADMAP.md](DEVELOPMENT_ROADMAP.md).
 
 ## What works today
 

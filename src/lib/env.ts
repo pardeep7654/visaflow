@@ -29,6 +29,11 @@ const envSchema = z.object({
   WHATSAPP_API_VERSION: z.string().regex(/^v\d+\.\d+$/).default("v21.0"),
   /** Platform kill-switch: real WhatsApp sends happen ONLY when "true". */
   WHATSAPP_SEND_ENABLED: z.enum(["true", "false"]).optional().default("false"),
+
+  // AI assistant (Phase 7). Anthropic Claude; AI stays unavailable without a key.
+  ANTHROPIC_API_KEY: z.string().optional().default(""),
+  /** Claude model for all AI features. */
+  AI_MODEL: z.string().regex(/^[a-z0-9.-]{3,100}$/).default("claude-opus-5-5"),
 });
 
 export type ServerEnv = z.infer<typeof envSchema>;

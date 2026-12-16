@@ -1,4 +1,5 @@
 import "server-only";
+import { enqueueAutomation } from "@/server/automation/enqueue";
 import { actorName, notifyMembers } from "@/server/notifications/notify";
 import { AppError, ForbiddenError } from "@/lib/errors";
 import { LEAD_STATUS_LABELS, LEAD_STATUSES, PAGE_SIZE, canTransition } from "@/lib/leads/constants";
@@ -29,7 +30,7 @@ export async function loadScopedLead(tx: Tx, ctx: TenantContext, leadId: string,
   return lead;
 }
 
-async function rolePolicies(tx: Tx, agencyId: string) {
+export async function rolePolicies(tx: Tx, agencyId: string) {
   const rows = await tx.agencyRolePolicy.findMany({ where: { agencyId }, select: { role: true, permissions: true } });
   const map = new Map(rows.map((r) => [r.role, r.permissions]));
   return (role: MembershipRole) => resolvePermissions(role, map.get(role) ?? null);
@@ -240,6 +241,13 @@ export async function createLead(ctx: TenantContext, data: LeadData, meta: Reque
       actorUserId: ctx.userId,
       data: { duplicatesAcknowledged: data.acknowledgeDuplicates, assigned: !!assignee },
     });
+    await enqueueAutomation(tx, {
+      agencyId: ctx.agencyId,
+      trigger: "LEAD_CREATED",
+      eventKey: `lead-created:${lead.id}`,
+      leadId: lead.id,
+      facts: { branchId, sourceId: data.sourceId, visaType: data.visaType, country: data.countryOfInterest },
+    });
     void meta;
     return { status: "created", leadId: lead.id };
   });
@@ -323,8 +331,16 @@ export async function changeLeadStatus(ctx: TenantContext, input: { leadId: stri
       data: { status: input.toStatus, lostReason: input.toStatus === "LOST" ? input.reason : null },
     });
     if (count !== 1) throw new AppError("This lead was just updated by someone else. Refresh and try again.", "CONFLICT");
-    await tx.leadStatusChange.create({
+    const change = await tx.leadStatusChange.create({
       data: { agencyId: ctx.agencyId, leadId: lead.id, fromStatus: lead.status, toStatus: input.toStatus, reason: input.reason, changedByUserId: ctx.userId },
+      select: { id: true },
+    });
+    await enqueueAutomation(tx, {
+      agencyId: ctx.agencyId,
+      trigger: "LEAD_STATUS_CHANGED",
+      eventKey: `lead-status:${lead.id}:${change.id}`,
+      leadId: lead.id,
+      facts: { statusTo: input.toStatus, branchId: lead.branchId, sourceId: lead.sourceId, visaType: lead.visaType, country: lead.countryOfInterest },
     });
     await recordActivity(tx, {
       agencyId: ctx.agencyId,

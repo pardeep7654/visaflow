@@ -50,6 +50,8 @@ cp .env.example .env
 | `S3_ENDPOINT`, `S3_FORCE_PATH_STYLE` | R2 / MinIO | Endpoint for S3-compatible services; empty for AWS |
 | `CRON_SECRET` | with cron | Bearer secret (≥ 16 chars) for `/api/cron/notifications`; empty disables the endpoint. Not needed with `npm run worker` |
 | `WHATSAPP_SEND_ENABLED` | no | `true` allows real WhatsApp sends; default `false` (deliveries are skipped). See "Notifications, reminders & WhatsApp" |
+| `ANTHROPIC_API_KEY` | for AI | Claude API key for the AI assistant. Empty = AI unavailable (the rest of the app works). See "AI assistant & automation" |
+| `AI_MODEL` | no | Claude model id; default `claude-opus-5-5` |
 | `WHATSAPP_API_BASE_URL`, `WHATSAPP_API_VERSION` | no | Default `https://graph.facebook.com` and `v21.0` |
 
 ## 4. Migrate and seed
@@ -82,6 +84,7 @@ npm run test:e2e      # first time: npx playwright install chromium
 - Documents use the real S3 driver against a local S3-compatible mock on port 3198 (`tests/e2e/mock-s3-server.ts`): the browser uploads directly with presigned URLs, exactly as in production. Integration tests use the local driver (files under `<OS temp>/visaflow-storage-test`) and one test runs the S3 driver against the same mock.
 - Keep the computer awake during a run: if Windows enters sleep or Modern Standby, the browser and network are suspended and tests fail with timeouts or `ERR_NETWORK_IO_SUSPENDED`.
 - WhatsApp uses the real Cloud API adapter against a local mock of the Graph API on port 3197 (`tests/e2e/mock-whatsapp-server.ts`, port 3197 must be free); notifications are processed by calling `/api/cron/notifications` with the E2E `CRON_SECRET`. Integration tests inject a mock `fetch`. No test ever sends real email or WhatsApp messages.
+- AI uses the real Anthropic SDK against a local mock of the Messages API on port 3196 (`tests/e2e/mock-anthropic-server.ts`, via `ANTHROPIC_BASE_URL`); request bodies go to `<OS temp>/visaflow-e2e/ai-outbox/` so the spec can check that contact details are never sent. Integration tests inject a fake provider. No test ever calls the real Claude API.
 - If `npx playwright install chromium` can't download (slow or blocked network), use an installed browser instead: `E2E_BROWSER_CHANNEL=chrome npm run test:e2e` (or `msedge`).
 
 ## Deployment (Vercel + managed Postgres)
@@ -128,6 +131,20 @@ VisaFlow uses only Meta's official Cloud API — no unofficial automation. Each 
 9. **Turn it on** — Settings → Notifications: enable WhatsApp and "WhatsApp clients". On the server, set `WHATSAPP_SEND_ENABLED=true` — until then every WhatsApp delivery is skipped with "sending disabled" (safe for staging).
 
 Credentials are encrypted with `PII_ENCRYPTION_KEY` (AES-256-GCM, bound to the agency) and never displayed again — only the token's last 4 characters. `scripts/rotate-pii-key.ts` re-encrypts them during a key rotation. Failed and skipped deliveries, retries, webhook status and consent/opt-out records are in Settings → **Delivery log** (admins can retry failed messages or cancel queued ones). Meta's own rules still apply: messaging tiers/limits, template quality ratings, and the 24-hour customer-service window for free-form replies (VisaFlow only sends templates).
+
+## AI assistant & automation (Phase 7)
+
+**Automation rules** work on every plan with no extra setup: Settings → **Automation** (needs `automation:manage`, given to owners and admins). They run in the same background cycle as notifications (`/api/cron/notifications` or `npm run worker`), so a scheduler must be running.
+
+**AI assistant** (Growth and Pro plans) uses Claude through the official Anthropic SDK:
+
+1. **Credentials** — on your own machine, the simplest is `ant auth login` (browser sign-in to a Claude Console account; the SDK picks it up). For servers, create an API key in the Claude Console and set `ANTHROPIC_API_KEY`. Optionally set `AI_MODEL` (default `claude-opus-5-5`). If you use Claude Code and it warns that its own `/login` is expiring, run `/login` first.
+2. **Opt in** — the agency **owner** opens Settings → **AI assistant**, reads the data notice, ticks the acceptance box and saves. AI is off until then; if the notice text changes (`AI_DATA_NOTICE_VERSION`), the owner must accept it again. Document reading is a separate switch only the owner can turn on.
+3. **What is sent** — allow-listed record fields, statuses and recent notes/follow-ups. Phone numbers, email addresses, passport/Aadhaar/PAN and other ID numbers are replaced with placeholders before sending; contact fields are never included. Document reading sends the selected passport or English-test file itself (images up to 5 MB, PDFs).
+4. **Caps** — each plan has a monthly token allowance (Growth 1,000,000; Pro 3,000,000; resets on the 1st, India time), plus a per-member limit of 30 requests per 10 minutes. Every request is logged (who, feature, tokens, outcome — never the content) in Settings → AI assistant.
+5. **Review** — everything the AI returns is a suggestion. Staff apply a priority, copy a draft, or confirm extracted details before anything is saved; passport numbers are always typed by staff.
+
+Server-side refusal fallbacks (the `server-side-fallback-2026-07-01` beta with `fallbacks: "default"`) are enabled: if the model declines a request, the API retries it once on a fallback model, and a refusal that persists is shown to the user as "The AI declined this request".
 
 ## Finance setup (Phase 5)
 

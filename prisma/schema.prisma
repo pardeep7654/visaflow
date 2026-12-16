@@ -161,6 +161,14 @@ model User {
   notificationSettingsUpdated AgencyNotificationSettings[] @relation("NotificationSettingsUpdatedBy")
   whatsappConfigsUpdated      WhatsAppConfiguration[]      @relation("WhatsAppConfigUpdatedBy")
 
+  aiNoticesAccepted      AgencyAiSettings[] @relation("AiNoticeAcceptedBy")
+  aiSettingsUpdated      AgencyAiSettings[] @relation("AiSettingsUpdatedBy")
+  aiRequests             AiRequest[]        @relation("AiRequestUser")
+  aiSuggestionsCreated   AiSuggestion[]     @relation("AiSuggestionCreatedBy")
+  aiSuggestionsReviewed  AiSuggestion[]     @relation("AiSuggestionReviewedBy")
+  automationRulesCreated AutomationRule[]   @relation("AutomationRuleCreatedBy")
+  automationRulesUpdated AutomationRule[]   @relation("AutomationRuleUpdatedBy")
+
   @@index([status])
 }
 
@@ -282,6 +290,12 @@ model Agency {
   whatsappConfig         WhatsAppConfiguration?
   whatsappTemplates      WhatsAppTemplate[]
   whatsappMessages       WhatsAppMessage[]
+
+  aiSettings           AgencyAiSettings?
+  aiRequests           AiRequest[]
+  aiSuggestions        AiSuggestion[]
+  automationRules      AutomationRule[]
+  automationExecutions AutomationExecution[]
 
   @@index([status])
 }
@@ -782,6 +796,10 @@ model Lead {
   notificationDeliveries NotificationDelivery[]
   whatsappMessages       WhatsAppMessage[]
 
+  aiRequests           AiRequest[]
+  aiSuggestions        AiSuggestion[]
+  automationExecutions AutomationExecution[]
+
   @@unique([agencyId, id])
   @@index([agencyId, status])
   @@index([agencyId, branchId, status])
@@ -922,6 +940,10 @@ model Student {
   invoices               Invoice[]
   notificationDeliveries NotificationDelivery[]
   whatsappMessages       WhatsAppMessage[]
+
+  aiRequests           AiRequest[]
+  aiSuggestions        AiSuggestion[]
+  automationExecutions AutomationExecution[]
 
   @@unique([agencyId, id])
   /// One student per lead (prevents double conversion at the database level).
@@ -1226,6 +1248,8 @@ model Application {
   tasks          Task[]                     @relation("ApplicationTasks")
   invoices       Invoice[]                  @relation("ApplicationInvoices")
 
+  automationExecutions AutomationExecution[]
+
   @@unique([agencyId, id])
   /// Target of same-student composite FKs (notes, activity, documents, checklist).
   @@unique([agencyId, studentId, id])
@@ -1351,6 +1375,9 @@ model Document {
 
   versions       DocumentVersion[]
   checklistItems ApplicationChecklistItem[]
+
+  aiRequests    AiRequest[]
+  aiSuggestions AiSuggestion[]
 
   @@unique([agencyId, id])
   @@unique([agencyId, studentId, id])
@@ -2049,4 +2076,189 @@ model WhatsAppMessage {
   @@index([agencyId, phoneE164, createdAt])
   @@index([agencyId, studentId, createdAt])
   @@index([agencyId, leadId, createdAt])
+}
+
+// =============================================================================
+// Phase 7 — AI assistant (staff-reviewed) and automation rules
+// =============================================================================
+
+enum AiFeature {
+  LEAD_SUMMARY
+  STUDENT_SUMMARY
+  MESSAGE_DRAFT
+  LEAD_SCORE
+  DOCUMENT_EXTRACTION
+}
+
+enum AiRequestStatus {
+  PENDING
+  SUCCEEDED
+  FAILED
+  REFUSED
+}
+
+enum AiSuggestionStatus {
+  PENDING
+  APPLIED
+  DISMISSED
+}
+
+enum AutomationTrigger {
+  LEAD_CREATED
+  LEAD_STATUS_CHANGED
+  STUDENT_CREATED
+  APPLICATION_STATUS_CHANGED
+  DOCUMENT_REJECTED
+}
+
+enum AutomationExecutionStatus {
+  QUEUED
+  PROCESSING
+  SUCCEEDED
+  SKIPPED
+  FAILED
+}
+
+/// Per-agency AI opt-in. Off until the owner accepts the data notice.
+model AgencyAiSettings {
+  agencyId                   String    @id @db.Uuid
+  enabled                    Boolean   @default(false)
+  summariesEnabled           Boolean   @default(true)
+  scoringEnabled             Boolean   @default(true)
+  /// Sends document images/PDFs to the provider — separately opted in.
+  extractionEnabled          Boolean   @default(false)
+  dataNoticeVersion          Int?
+  dataNoticeAcceptedAt       DateTime?
+  dataNoticeAcceptedByUserId String?   @db.Uuid
+  updatedByUserId            String?   @db.Uuid
+  createdAt                  DateTime  @default(now())
+  updatedAt                  DateTime  @updatedAt
+
+  agency               Agency @relation(fields: [agencyId], references: [id], onDelete: Restrict)
+  dataNoticeAcceptedBy User?  @relation("AiNoticeAcceptedBy", fields: [dataNoticeAcceptedByUserId], references: [id], onDelete: Restrict)
+  updatedBy            User?  @relation("AiSettingsUpdatedBy", fields: [updatedByUserId], references: [id], onDelete: Restrict)
+}
+
+/// One AI call (usage ledger). Reserved as PENDING before the call, settled once.
+/// Never stores prompts or outputs.
+model AiRequest {
+  id             String          @id @default(uuid(7)) @db.Uuid
+  agencyId       String          @db.Uuid
+  userId         String          @db.Uuid
+  feature        AiFeature
+  leadId         String?         @db.Uuid
+  studentId      String?         @db.Uuid
+  documentId     String?         @db.Uuid
+  status         AiRequestStatus @default(PENDING)
+  provider       String
+  model          String
+  reservedTokens Int
+  inputTokens    Int             @default(0)
+  outputTokens   Int             @default(0)
+  latencyMs      Int?
+  errorCode      String?
+  createdAt      DateTime        @default(now())
+  completedAt    DateTime?
+
+  agency     Agency        @relation(fields: [agencyId], references: [id], onDelete: Restrict)
+  user       User          @relation("AiRequestUser", fields: [userId], references: [id], onDelete: Restrict)
+  lead       Lead?         @relation(fields: [agencyId, leadId], references: [agencyId, id], onDelete: Restrict)
+  student    Student?      @relation(fields: [agencyId, studentId], references: [agencyId, id], onDelete: Restrict)
+  document   Document?     @relation(fields: [agencyId, studentId, documentId], references: [agencyId, studentId, id], onDelete: Restrict)
+  suggestion AiSuggestion?
+
+  @@unique([agencyId, id])
+  @@index([agencyId, createdAt])
+  @@index([agencyId, userId, createdAt])
+}
+
+/// AI output awaiting staff review. Nothing is applied automatically.
+model AiSuggestion {
+  id               String             @id @default(uuid(7)) @db.Uuid
+  agencyId         String             @db.Uuid
+  requestId        String             @unique @db.Uuid
+  feature          AiFeature
+  leadId           String?            @db.Uuid
+  studentId        String?            @db.Uuid
+  documentId       String?            @db.Uuid
+  output           Json
+  status           AiSuggestionStatus @default(PENDING)
+  createdByUserId  String             @db.Uuid
+  reviewedByUserId String?            @db.Uuid
+  reviewedAt       DateTime?
+  createdAt        DateTime           @default(now())
+
+  agency     Agency    @relation(fields: [agencyId], references: [id], onDelete: Restrict)
+  request    AiRequest @relation(fields: [agencyId, requestId], references: [agencyId, id], onDelete: Restrict)
+  lead       Lead?     @relation(fields: [agencyId, leadId], references: [agencyId, id], onDelete: Restrict)
+  student    Student?  @relation(fields: [agencyId, studentId], references: [agencyId, id], onDelete: Restrict)
+  document   Document? @relation(fields: [agencyId, studentId, documentId], references: [agencyId, studentId, id], onDelete: Restrict)
+  createdBy  User      @relation("AiSuggestionCreatedBy", fields: [createdByUserId], references: [id], onDelete: Restrict)
+  reviewedBy User?     @relation("AiSuggestionReviewedBy", fields: [reviewedByUserId], references: [id], onDelete: Restrict)
+
+  @@unique([agencyId, id])
+  @@unique([agencyId, requestId])
+  @@index([agencyId, leadId, feature, createdAt])
+  @@index([agencyId, studentId, feature, createdAt])
+}
+
+/// "When <trigger> and <conditions>, do <actions>". Actions run on behalf of the
+/// member who last saved the rule (it is skipped if they are no longer allowed).
+model AutomationRule {
+  id              String            @id @default(uuid(7)) @db.Uuid
+  agencyId        String            @db.Uuid
+  name            String
+  trigger         AutomationTrigger
+  conditions      Json              @default("{}")
+  actions         Json
+  isActive        Boolean           @default(true)
+  version         Int               @default(1)
+  createdByUserId String            @db.Uuid
+  updatedByUserId String            @db.Uuid
+  createdAt       DateTime          @default(now())
+  updatedAt       DateTime          @updatedAt
+  deletedAt       DateTime?
+
+  agency     Agency                @relation(fields: [agencyId], references: [id], onDelete: Restrict)
+  createdBy  User                  @relation("AutomationRuleCreatedBy", fields: [createdByUserId], references: [id], onDelete: Restrict)
+  updatedBy  User                  @relation("AutomationRuleUpdatedBy", fields: [updatedByUserId], references: [id], onDelete: Restrict)
+  executions AutomationExecution[]
+
+  @@unique([agencyId, id])
+  @@index([agencyId, trigger, isActive])
+}
+
+/// One rule run for one event (idempotent per rule + event; retried with backoff).
+model AutomationExecution {
+  id            String                    @id @default(uuid(7)) @db.Uuid
+  agencyId      String                    @db.Uuid
+  ruleId        String                    @db.Uuid
+  ruleVersion   Int
+  trigger       AutomationTrigger
+  eventKey      String
+  leadId        String?                   @db.Uuid
+  studentId     String?                   @db.Uuid
+  applicationId String?                   @db.Uuid
+  payload       Json                      @default("{}")
+  status        AutomationExecutionStatus @default(QUEUED)
+  attempts      Int                       @default(0)
+  maxAttempts   Int                       @default(5)
+  nextAttemptAt DateTime                  @default(now())
+  lockedUntil   DateTime?
+  lockedBy      String?
+  result        Json?
+  lastErrorCode String?
+  lastError     String?
+  createdAt     DateTime                  @default(now())
+  completedAt   DateTime?
+
+  agency      Agency         @relation(fields: [agencyId], references: [id], onDelete: Restrict)
+  rule        AutomationRule @relation(fields: [agencyId, ruleId], references: [agencyId, id], onDelete: Restrict)
+  lead        Lead?          @relation(fields: [agencyId, leadId], references: [agencyId, id], onDelete: Restrict)
+  student     Student?       @relation(fields: [agencyId, studentId], references: [agencyId, id], onDelete: Restrict)
+  application Application?   @relation(fields: [agencyId, studentId, applicationId], references: [agencyId, studentId, id], onDelete: Restrict)
+
+  @@unique([agencyId, ruleId, eventKey])
+  @@index([status, nextAttemptAt])
+  @@index([agencyId, createdAt])
 }

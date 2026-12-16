@@ -182,6 +182,7 @@ describe("guardrail: RLS system mode is confined to reviewed files", () => {
       // agencies only) and the WhatsApp webhook (finds the agency by URL key).
       "src/server/notifications/worker.ts",
       "src/server/notifications/reminders.ts",
+      "src/server/automation/engine.ts",
       "src/server/notifications/whatsapp-webhook.ts",
       "src/server/services/invitation.service.ts",
       "src/server/services/tenant-resolver.ts",

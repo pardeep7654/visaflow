@@ -6,7 +6,7 @@ import type { RequestMeta } from "@/lib/security/request-meta";
 import { decryptPii, encryptPii, maskFromLast4, passportAad } from "@/lib/security/pii-crypto";
 import { can, requirePermission, studentScopeWhere } from "@/lib/tenant-guards";
 import type { StudentFilters } from "@/lib/validations/leads";
-import { withTenant } from "@/server/db/scoped";
+import { withTenant, type Tx } from "@/server/db/scoped";
 import { recordActivity } from "@/server/services/activity.service";
 import { recordAudit } from "@/server/services/audit.service";
 import { loadScopedStudent } from "@/server/services/follow-up.service";
@@ -182,6 +182,34 @@ export async function assignStudent(ctx: TenantContext, input: { studentId: stri
 // Passport (sensitive): encrypted at rest; full number only with students:pii.
 // -----------------------------------------------------------------------------
 
+export type PassportWrite = { number: string | null; issuingCountry: string | null; issueDate: string | null; expiryDate: string | null; placeOfIssue: string | null };
+
+/**
+ * Writes passport details inside the caller's transaction (caller has checked
+ * students:pii and scope). `number: null` keeps the stored number and only
+ * updates the other fields (the passport must already exist).
+ */
+export async function writePassport(tx: Tx, ctx: TenantContext, studentId: string, input: PassportWrite, meta: RequestMeta) {
+  const fields = {
+    issuingCountry: input.issuingCountry,
+    issueDate: input.issueDate ? new Date(`${input.issueDate}T00:00:00Z`) : null,
+    expiryDate: input.expiryDate ? new Date(`${input.expiryDate}T00:00:00Z`) : null,
+    placeOfIssue: input.placeOfIssue,
+    updatedByUserId: ctx.userId,
+  };
+  if (input.number) {
+    const { ciphertext, keyVersion } = encryptPii(input.number, passportAad(ctx.agencyId, studentId));
+    const data = { numberCiphertext: ciphertext, numberLast4: input.number.slice(-4), keyVersion, ...fields };
+    await tx.studentPassport.upsert({ where: { studentId }, update: data, create: { studentId, agencyId: ctx.agencyId, ...data } });
+  } else {
+    const { count } = await tx.studentPassport.updateMany({ where: { studentId, agencyId: ctx.agencyId }, data: fields });
+    if (count !== 1) throw new AppError("Enter the passport number.", "VALIDATION", { number: "Required" });
+  }
+  // No passport data in activity/audit payloads — only that it changed.
+  await recordActivity(tx, { agencyId: ctx.agencyId, studentId, type: "PASSPORT_UPDATED", actorUserId: ctx.userId });
+  await recordAudit({ action: "student.passport_updated", entityType: "Student", entityId: studentId, agencyId: ctx.agencyId, actorUserId: ctx.userId, ...meta }, tx);
+}
+
 export async function savePassport(
   ctx: TenantContext,
   input: { studentId: string; number: string; issuingCountry: string | null; issueDate: string | null; expiryDate: string | null; placeOfIssue: string | null },
@@ -190,25 +218,9 @@ export async function savePassport(
   requirePermission(ctx, "students:pii");
   await withTenant(ctx.agencyId, async (tx) => {
     const student = await loadScopedStudent(tx, ctx, input.studentId);
-    const { ciphertext, keyVersion } = encryptPii(input.number, passportAad(ctx.agencyId, student.id));
-    const data = {
-      numberCiphertext: ciphertext,
-      numberLast4: input.number.slice(-4),
-      keyVersion,
-      issuingCountry: input.issuingCountry,
-      issueDate: input.issueDate ? new Date(`${input.issueDate}T00:00:00Z`) : null,
-      expiryDate: input.expiryDate ? new Date(`${input.expiryDate}T00:00:00Z`) : null,
-      placeOfIssue: input.placeOfIssue,
-      updatedByUserId: ctx.userId,
-    };
-    await tx.studentPassport.upsert({
-      where: { studentId: student.id },
-      update: data,
-      create: { studentId: student.id, agencyId: ctx.agencyId, ...data },
-    });
-    // No passport data in activity/audit payloads — only that it changed.
-    await recordActivity(tx, { agencyId: ctx.agencyId, studentId: student.id, type: "PASSPORT_UPDATED", actorUserId: ctx.userId });
-    await recordAudit({ action: "student.passport_updated", entityType: "Student", entityId: student.id, agencyId: ctx.agencyId, actorUserId: ctx.userId, ...meta }, tx);
+    const { studentId, ...rest } = input;
+    void studentId;
+    await writePassport(tx, ctx, student.id, rest, meta);
   });
 }
 
@@ -269,7 +281,7 @@ export async function deleteEducation(ctx: TenantContext, studentId: string, edu
   });
 }
 
-type TestScoreInput = {
+export type TestScoreInput = {
   studentId: string;
   testScoreId: string | null;
   testType: TestType;
@@ -283,27 +295,32 @@ type TestScoreInput = {
   expiryDate: string | null;
 };
 
+/** Writes a test score inside the caller's transaction (caller has checked students:update and scope). */
+export async function writeTestScore(tx: Tx, ctx: TenantContext, input: TestScoreInput) {
+  const { studentId, testScoreId, testDate, expiryDate, ...scores } = input;
+  const testDay = testDate ? new Date(`${testDate}T00:00:00Z`) : null;
+  // IELTS/PTE/TOEFL/Duolingo results are generally valid for 2 years.
+  const expiry = expiryDate
+    ? new Date(`${expiryDate}T00:00:00Z`)
+    : testDay && input.status === "TAKEN"
+      ? new Date(Date.UTC(testDay.getUTCFullYear() + 2, testDay.getUTCMonth(), testDay.getUTCDate()))
+      : null;
+  const data = { ...scores, testDate: testDay, expiryDate: expiry };
+  if (testScoreId) {
+    const row = await tx.testScore.findFirst({ where: { id: testScoreId, agencyId: ctx.agencyId, studentId } });
+    if (!row) throw new AppError("Test score not found.", "NOT_FOUND");
+    await tx.testScore.update({ where: { id: row.id }, data });
+  } else {
+    await tx.testScore.create({ data: { agencyId: ctx.agencyId, studentId, ...data } });
+  }
+  await recordActivity(tx, { agencyId: ctx.agencyId, studentId, type: "TEST_SCORE_UPDATED", actorUserId: ctx.userId, data: { action: testScoreId ? "updated" : "added", testType: input.testType } });
+}
+
 export async function saveTestScore(ctx: TenantContext, input: TestScoreInput) {
   requirePermission(ctx, "students:update");
   await withTenant(ctx.agencyId, async (tx) => {
     const student = await loadScopedStudent(tx, ctx, input.studentId);
-    const { studentId, testScoreId, testDate, expiryDate, ...scores } = input;
-    const testDay = testDate ? new Date(`${testDate}T00:00:00Z`) : null;
-    // IELTS/PTE/TOEFL/Duolingo results are generally valid for 2 years.
-    const expiry = expiryDate
-      ? new Date(`${expiryDate}T00:00:00Z`)
-      : testDay && input.status === "TAKEN"
-        ? new Date(Date.UTC(testDay.getUTCFullYear() + 2, testDay.getUTCMonth(), testDay.getUTCDate()))
-        : null;
-    const data = { ...scores, testDate: testDay, expiryDate: expiry };
-    if (testScoreId) {
-      const row = await tx.testScore.findFirst({ where: { id: testScoreId, agencyId: ctx.agencyId, studentId: student.id } });
-      if (!row) throw new AppError("Test score not found.", "NOT_FOUND");
-      await tx.testScore.update({ where: { id: row.id }, data });
-    } else {
-      await tx.testScore.create({ data: { agencyId: ctx.agencyId, studentId, ...data } });
-    }
-    await recordActivity(tx, { agencyId: ctx.agencyId, studentId, type: "TEST_SCORE_UPDATED", actorUserId: ctx.userId, data: { action: testScoreId ? "updated" : "added", testType: input.testType } });
+    await writeTestScore(tx, ctx, { ...input, studentId: student.id });
   });
 }
 

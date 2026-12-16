@@ -1,6 +1,6 @@
 import { execSync } from "node:child_process";
 import { rmSync } from "node:fs";
-import { MAIL_OUTBOX_DIR, WHATSAPP_OUTBOX_DIR } from "../../playwright.config";
+import { AI_OUTBOX_DIR, MAIL_OUTBOX_DIR, WHATSAPP_OUTBOX_DIR } from "../../playwright.config";
 import { resetRateLimits } from "./helpers";
 
 /**
@@ -16,5 +16,6 @@ export default async function globalSetup() {
   execSync("npx tsx prisma/seed.ts", { stdio: "inherit", env: { ...env, SEED_DEMO: "false" } });
   rmSync(MAIL_OUTBOX_DIR, { recursive: true, force: true });
   rmSync(WHATSAPP_OUTBOX_DIR, { recursive: true, force: true });
+  rmSync(AI_OUTBOX_DIR, { recursive: true, force: true });
   await resetRateLimits();
 }

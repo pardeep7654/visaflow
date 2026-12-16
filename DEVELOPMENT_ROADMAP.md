@@ -146,10 +146,29 @@ Models (as built): `NotificationDelivery` (job outbox), `NotificationAttempt`, `
 - Abandoned-upload purge as a scheduled job: still `npm run storage:purge-abandoned`
 - Server-sent events/websockets for the bell (polling today)
 
-## Phase 7: AI and automation
+## Phase 7: AI and automation (implemented, awaiting approval)
 
-Models: `AutomationRule`, `AutomationExecution`.
-OpenAI: lead summaries, scoring assistance, conversation summaries, document extraction, missing-document detection, message suggestions, NL queries. Everything is human-reviewed and never makes eligibility decisions. Rule engine with idempotent, retryable jobs.
+Models (as built): `AgencyAiSettings`, `AiRequest`, `AiSuggestion`, `AutomationRule`, `AutomationExecution`.
+
+**Done**
+- [x] Claude (Anthropic SDK) behind a provider adapter; structured outputs validated with Zod; server-side refusal fallback; typed error handling
+- [x] Opt-in per agency (owner accepts a versioned data notice); per-feature switches; document reading owner-only
+- [x] Redaction: allow-listed fields, phones/emails/IDs/links replaced with placeholders; document scans sent only for extraction
+- [x] Growth + Pro with monthly token caps (1M / 3M, IST months), reservation under an advisory lock, per-member rate limit; Starter gets automation only
+- [x] Lead and student summaries, message drafts (email/WhatsApp; English, Hindi, Punjabi), lead priority suggestions (follow-up urgency only), passport and English-test extraction (passport number never extracted)
+- [x] Human review: suggestions applied, copied or dismissed by staff, audited; request log and usage meter in Settings → AI assistant
+- [x] Automation rules: 5 triggers, conditions (status, branch, source, visa type, country), up to 5 actions (assign lead, create task, notify, set priority); idempotent enqueue in the business transaction; retries with backoff; run history with manual retry; acts as the rule's last editor
+- [x] FORCE RLS on 5 new tables, CHECK constraints, append-only/settle-once triggers, `automation:manage` permission
+
+**Changed from the original plan, by decision**
+- Claude instead of OpenAI (provider adapter keeps it swappable)
+- Natural-language queries not built (not selected for this phase)
+- Conversation summaries and missing-document detection are covered by the student summary (it includes notes, follow-ups and missing required documents) rather than separate features
+
+**Deferred**
+- Natural-language queries/reports
+- Automation actions that message clients or change statuses (deliberately excluded)
+- Scheduled (time-based) automation triggers beyond the Phase 6 reminders
 
 ## Phase 8: Subscriptions, super admin and launch
 

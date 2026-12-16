@@ -35,9 +35,9 @@ export function SidebarNav({
             {group.label}
           </p>
           <ul className="grid gap-0.5">
-            {group.items.map(({ label, segment, icon: Icon, phase }) => {
+            {group.items.map(({ label, segment, icon: Icon, phase, later }) => {
               const href = `/${agencySlug}/${segment}`;
-              const available = phase <= AVAILABLE_PHASE;
+              const available = phase <= AVAILABLE_PHASE && !later;
               const active = pathname === href || pathname.startsWith(`${href}/`);
 
               if (!available) {
@@ -57,7 +57,7 @@ export function SidebarNav({
                           </span>
                         </span>
                       </TooltipTrigger>
-                      <TooltipContent side="right">Arrives in roadmap phase {phase}</TooltipContent>
+                      <TooltipContent side="right">{later ? "Planned for a later release" : `Arrives in roadmap phase ${phase}`}</TooltipContent>
                     </Tooltip>
                   </li>
                 );

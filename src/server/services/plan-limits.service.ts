@@ -112,3 +112,14 @@ export async function assertPlanFeature(tx: Tx, agencyId: string, feature: Gated
   const { planName, features } = await getPlanFeatures(tx, agencyId);
   if (!features[feature]) throw new AppError(FEATURE_MESSAGES[feature](planName), "PLAN_FEATURE");
 }
+
+// -----------------------------------------------------------------------------
+// AI allowance (Phase 7): Growth and Pro, with a monthly token cap.
+// -----------------------------------------------------------------------------
+
+export async function getAiPlan(tx: Tx, agencyId: string): Promise<{ planName: string; included: boolean; monthlyTokens: number }> {
+  const sub = await tx.subscription.findUnique({ where: { agencyId }, select: { plan: { select: { name: true, features: true } } } });
+  const raw = (sub?.plan.features ?? {}) as { aiAssistant?: unknown; aiMonthlyTokens?: unknown };
+  const monthlyTokens = typeof raw.aiMonthlyTokens === "number" && Number.isFinite(raw.aiMonthlyTokens) ? Math.max(0, Math.floor(raw.aiMonthlyTokens)) : 0;
+  return { planName: sub?.plan.name ?? "", included: raw.aiAssistant === true && monthlyTokens > 0, monthlyTokens };
+}

@@ -31,11 +31,13 @@ import { listStudentApplications } from "@/server/services/application.service";
 import { listStudentDocuments } from "@/server/services/document.service";
 import { VISA_TYPE_LABELS } from "@/lib/leads/constants";
 import { WhatsAppHistory } from "@/features/notifications/components/whatsapp-history";
+import { AiAssistantPanel } from "@/features/ai/components/ai-assistant-panel";
+import { getAiPanel, listExtractableDocuments } from "@/server/ai/service";
 import { listClientWhatsAppMessages } from "@/server/notifications/service";
 
 export const metadata: Metadata = { title: "Student" };
 
-const TABS = ["profile", "academics", "passport", "applications", "documents", "fees", "follow-ups", "notes", "timeline", "consent", "whatsapp"] as const;
+const TABS = ["profile", "academics", "passport", "applications", "documents", "fees", "follow-ups", "notes", "timeline", "consent", "whatsapp", "ai"] as const;
 const dateFmt = new Intl.DateTimeFormat("en-IN", { day: "numeric", month: "short", year: "numeric", timeZone: "Asia/Kolkata" });
 const day = (d: Date | null) => (d ? d.toISOString().slice(0, 10) : "");
 
@@ -125,6 +127,7 @@ export default async function StudentPage({ params, searchParams }: PageProps<"/
           { key: "timeline", label: "Timeline", href: `${base}?tab=timeline` },
           { key: "consent", label: "Consent", href: `${base}?tab=consent` },
           ...(can(ctx, "whatsapp:use") ? [{ key: "whatsapp", label: "WhatsApp", href: `${base}?tab=whatsapp` }] : []),
+          ...(can(ctx, "ai:use") ? [{ key: "ai", label: "AI assistant", href: `${base}?tab=ai` }] : []),
         ]}
       />
 
@@ -367,6 +370,16 @@ export default async function StudentPage({ params, searchParams }: PageProps<"/
       ) : null}
 
       {tab === "whatsapp" && can(ctx, "whatsapp:use") ? <WhatsAppHistory messages={(await listClientWhatsAppMessages(ctx, { studentId: student.id })) ?? []} /> : null}
+
+      {tab === "ai" && can(ctx, "ai:use") ? (
+        <AiAssistantPanel
+          agencySlug={ctx.agencySlug}
+          target={{ studentId: student.id }}
+          {...await getAiPanel(ctx, { studentId: student.id })}
+          documents={await listExtractableDocuments(ctx, student.id)}
+          perms={{ updateLead: false, pii: can(ctx, "students:pii"), updateStudent: can(ctx, "students:update") }}
+        />
+      ) : null}
 
       {tab === "timeline" ? <Timeline entries={await getTimeline(ctx, { studentId: student.id })} memberNames={await getMembershipNames(ctx)} /> : null}
 

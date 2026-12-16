@@ -49,6 +49,8 @@ export function renderMemberMessage(type: MemberNotificationType, p: P, agencyNa
         subject: `Upcoming follow-up with ${s(p.name)}`,
         actionLabel: "Open the record",
       };
+    case "automation.alert":
+      return { title: s(p.title, "Automation"), body: s(p.message), link: p.link ? s(p.link) : null, subject: s(p.title, "Automation alert"), actionLabel: "Open the record" };
     case "lead.assigned":
       return { title: `New lead assigned: ${s(p.name)}`, body: `${s(p.assignedBy, "A colleague")} assigned this lead to you.`, link: `/leads/${s(p.leadId)}`, subject: `New lead: ${s(p.name)}`, actionLabel: "Open the lead" };
     case "application.status_changed":
